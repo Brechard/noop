@@ -57,6 +57,7 @@ import kotlin.math.roundToInt
 fun TodayScreen(viewModel: AppViewModel, onSupport: () -> Unit = {}) {
     val today by viewModel.today.collectAsStateWithLifecycle()
     val alert by viewModel.healthAlert.collectAsStateWithLifecycle()
+    val live by viewModel.live.collectAsStateWithLifecycle()
     val days by viewModel.recentDays.collectAsStateWithLifecycle()
     var footer by remember { mutableStateOf(TodayFooterState()) }
 
@@ -97,7 +98,14 @@ fun TodayScreen(viewModel: AppViewModel, onSupport: () -> Unit = {}) {
         // When there is no daily score yet (today's recovery is null / no history),
         // lead with the "live now, history one import away" note so the empty tiles
         // below are explained rather than just dashed out.
-        if (today?.recovery == null) {
+        // A stuck strap clock means scores will NOT "build over the next nights" — they can't until
+        // the clock is restored. Show the actionable banner instead of the generic note.
+        if (live.strapClockStuck) {
+            ClockStuckBanner(
+                rebootFailed = live.strapClockRebootFailed,
+                onRestart = { viewModel.rebootStrap() },
+            )
+        } else if (today?.recovery == null) {
             DataPendingNote(
                 title = "Live now. Your scores are building.",
                 body = "Your live heart rate is working from the strap, and recovery, strain " +

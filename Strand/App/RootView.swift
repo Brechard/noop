@@ -105,6 +105,9 @@ struct RootView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .background(StrandPalette.surfaceBase.ignoresSafeArea())
         }
+        // Clock-stuck warning popup, hosted in an isolated child so observing LiveState here doesn't
+        // re-render the whole split view on the ~1 Hz HR stream (same reasoning as SidebarStatus).
+        .background(ClockStuckAlertHost())
         .task { await repo.refresh() }
     }
 
@@ -175,5 +178,43 @@ private struct SidebarStatus: View {
     }
     private var statusText: String {
         live.bonded ? "WHOOP · Bonded" : live.connected ? "Connecting…" : "Disconnected"
+    }
+}
+
+/// Hosts the clock-stuck warning popup. Isolated (like `SidebarStatus`) so its `LiveState`
+/// observation doesn't re-render the whole shell on the HR stream. Presents an alert once per
+/// connection when the strap is found clock-stuck (see `ClockStuckDetector`); the persistent inline
+/// banner on Today/Live carries the full guidance + force-reset steps.
+private struct ClockStuckAlertHost: View {
+    @EnvironmentObject var live: LiveState
+    @EnvironmentObject var model: AppModel
+
+    private var title: LocalizedStringKey {
+        live.strapClockRebootFailed ? "Restarting didn't fix the clock" : "Your strap's clock has stopped"
+    }
+    private var message: LocalizedStringKey {
+        live.strapClockRebootFailed
+            ? "The restart didn't work, so your strap still can't record history. A soft restart can't revive a fully-drained clock — you'll need to force-reset it by hand. The steps are on the Today screen."
+            : "Live heart rate still works, but your strap can't record recovery, sleep or strain until its clock is restored — that's why today is empty. Restart it now, or see the full steps on the Today screen."
+    }
+
+    var body: some View {
+        Color.clear
+            .alert(title, isPresented: Binding(
+                get: { live.clockStuckAlertPending },
+                set: { if !$0 { live.clockStuckAlertPending = false } }
+            )) {
+                if live.strapClockRebootFailed {
+                    Button("Got it", role: .cancel) { live.clockStuckAlertPending = false }
+                } else {
+                    Button("Restart strap") {
+                        model.rebootStrap()
+                        live.clockStuckAlertPending = false
+                    }
+                    Button("Not now", role: .cancel) { live.clockStuckAlertPending = false }
+                }
+            } message: {
+                Text(message)
+            }
     }
 }

@@ -24,6 +24,8 @@ import Foundation
 
 struct TodayView: View {
     @EnvironmentObject var repo: Repository
+    @EnvironmentObject var model: AppModel
+    @EnvironmentObject var live: LiveState
 
     // 14-day sparkline series, keyed by metric key. Loaded once in .task.
     @State private var sparks: [String: [Double]] = [:]
@@ -40,7 +42,12 @@ struct TodayView: View {
         ScreenScaffold(title: "Control Center", subtitle: "\(dateLine)") {
             VStack(alignment: .leading, spacing: NoopMetrics.sectionGap) {
                 HealthAlertBanner()
-                if repo.today?.recovery == nil {
+                // A stuck strap clock means scores will NOT "build over the next nights" — they can't
+                // until the clock is restored. Show the actionable banner instead of the generic note.
+                if live.strapClockStuck {
+                    ClockStuckBanner(rebootFailed: live.strapClockRebootFailed,
+                                     onRestart: { model.rebootStrap() })
+                } else if repo.today?.recovery == nil {
                     DataPendingNote(
                         title: "Live now. Your scores are building.",
                         message: "Your live heart rate is working from the strap, and recovery, strain and sleep build from it over your next few nights of wear, sharpening as it learns your baseline. Want your full history instantly? Import your WHOOP export in Data Sources and it backfills in about a minute."

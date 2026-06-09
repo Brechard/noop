@@ -6914,6 +6914,276 @@
           }
         }
       }
+    },
+    "A restart didn't bring the clock back, so the strap still can't record recovery, sleep or strain. A soft restart can't revive a fully-drained clock — you'll need to force-reset the strap by hand.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A restart didn't bring the clock back, so the strap still can't record recovery, sleep or strain. A soft restart can't revive a fully-drained clock — you'll need to force-reset the strap by hand."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ein Neustart hat die Uhr nicht zurückgebracht, daher kann der Strap weiterhin keine Erholung, keinen Schlaf und keine Belastung aufzeichnen. Ein einfacher Neustart kann eine vollständig entladene Uhr nicht wiederherstellen — du musst den Strap manuell zurücksetzen."
+          }
+        }
+      }
+    },
+    "Check for updates": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Check for updates"
+          }
+        }
+      }
+    },
+    "Checking…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Checking…"
+          }
+        }
+      }
+    },
+    "Checks GitHub for the latest version when you tap — nothing else is sent.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Checks GitHub for the latest version when you tap — nothing else is sent."
+          }
+        }
+      }
+    },
+    "Couldn't check. Try again.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Couldn't check. Try again."
+          }
+        }
+      }
+    },
+    "Download": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Download"
+          }
+        }
+      }
+    },
+    "Force-reset: charge it fully, then pull off the battery pack, hold the sensor button 10–15 s, reattach the pack while still holding, then release. To see past data right now, import your WHOOP export in Data Sources.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Force-reset: charge it fully, then pull off the battery pack, hold the sensor button 10–15 s, reattach the pack while still holding, then release. To see past data right now, import your WHOOP export in Data Sources."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Erzwungener Reset: lade ihn vollständig auf, ziehe dann den Akku-Pack ab, halte die Sensortaste 10–15 s gedrückt, setze den Pack bei weiterhin gedrückter Taste wieder auf und lass dann los. Um vergangene Daten sofort zu sehen, importiere deinen WHOOP-Export unter Datenquellen."
+          }
+        }
+      }
+    },
+    "Live heart rate still works, but the strap can't record recovery, sleep or strain until its clock is restored — that's why today is empty. This usually happens after the battery runs flat. A restart often clears it; if it doesn't, the steps below force a full reset.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Live heart rate still works, but the strap can't record recovery, sleep or strain until its clock is restored — that's why today is empty. This usually happens after the battery runs flat. A restart often clears it; if it doesn't, the steps below force a full reset."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die Live-Herzfrequenz funktioniert weiterhin, aber der Strap kann Erholung, Schlaf oder Belastung erst aufzeichnen, wenn seine Uhr wiederhergestellt ist — deshalb ist heute leer. Das passiert meist, nachdem der Akku komplett leer war. Ein Neustart behebt es oft; falls nicht, erzwingen die Schritte unten einen vollständigen Reset."
+          }
+        }
+      }
+    },
+    "Live heart rate still works, but your strap can't record recovery, sleep or strain until its clock is restored — that's why today is empty. Restart it now, or see the full steps on the Today screen.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Live heart rate still works, but your strap can't record recovery, sleep or strain until its clock is restored — that's why today is empty. Restart it now, or see the full steps on the Today screen."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die Live-Herzfrequenz funktioniert weiterhin, aber dein Strap kann Erholung, Schlaf oder Belastung erst aufzeichnen, wenn seine Uhr wiederhergestellt ist — deshalb ist heute leer. Starte ihn jetzt neu oder sieh dir die vollständigen Schritte im Heute-Bildschirm an."
+          }
+        }
+      }
+    },
+    "Not now": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Not now"
+          }
+        }
+      }
+    },
+    "Pairing help: %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pairing help: %@"
+          }
+        }
+      }
+    },
+    "Pairing refused — free the strap from the WHOOP app": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pairing refused — free the strap from the WHOOP app"
+          }
+        }
+      }
+    },
+    "Restart sent — give it a minute, then reconnect": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Restart sent — give it a minute, then reconnect"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Neustart gesendet – gib ihm eine Minute, dann neu verbinden"
+          }
+        }
+      }
+    },
+    "Restart strap": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Restart strap"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Strap neu starten"
+          }
+        }
+      }
+    },
+    "Restarting didn't fix the clock": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Restarting didn't fix the clock"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Der Neustart hat die Uhr nicht behoben"
+          }
+        }
+      }
+    },
+    "Scan again": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Scan again"
+          }
+        }
+      }
+    },
+    "The restart didn't work, so your strap still can't record history. A soft restart can't revive a fully-drained clock — you'll need to force-reset it by hand. The steps are on the Today screen.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The restart didn't work, so your strap still can't record history. A soft restart can't revive a fully-drained clock — you'll need to force-reset it by hand. The steps are on the Today screen."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Der Neustart hat nicht funktioniert, daher kann dein Strap weiterhin keinen Verlauf aufzeichnen. Ein einfacher Neustart kann eine vollständig entladene Uhr nicht wiederherstellen — du musst ihn manuell zurücksetzen. Die Schritte findest du im Heute-Bildschirm."
+          }
+        }
+      }
+    },
+    "Try restart again": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Try restart again"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Neustart erneut versuchen"
+          }
+        }
+      }
+    },
+    "Version %@ is available": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Version %@ is available"
+          }
+        }
+      }
+    },
+    "You're on the latest (%@).": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "You're on the latest (%@)."
+          }
+        }
+      }
+    },
+    "Your strap's clock has stopped": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Your strap's clock has stopped"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die Uhr deines Straps steht still"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

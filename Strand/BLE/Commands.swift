@@ -114,7 +114,16 @@ public enum WhoopCommand: UInt8, CaseIterable {
     /// - `crc8` is over the 2 length bytes only
     /// - `crc32` (zlib) is over the inner `[type][seq][cmd][payload]`
     public func frame(seq: UInt8, payload: [UInt8] = [0x00]) -> [UInt8] {
-        let inner: [UInt8] = [Self.commandType, seq, rawValue] + payload
+        Self.rawFrame(cmd: rawValue, seq: seq, payload: payload)
+    }
+
+    /// Frame an arbitrary on-wire command code that is intentionally NOT part of the safe,
+    /// `CaseIterable` set above (so it never appears in the in-app command sender). The only such
+    /// command we send is REBOOT_STRAP (29), and only from the explicit, user-initiated "Restart
+    /// strap" recovery action for a clock-stuck strap — a reboot restores a lost RTC so the strap
+    /// can record history again. Framing is identical to `frame(seq:payload:)`.
+    public static func rawFrame(cmd: UInt8, seq: UInt8, payload: [UInt8] = [0x00]) -> [UInt8] {
+        let inner: [UInt8] = [commandType, seq, cmd] + payload
         let length = UInt16(inner.count + 4)
         let lenBytes: [UInt8] = [UInt8(length & 0xFF), UInt8(length >> 8)]
         let headerCRC = crc8(lenBytes)

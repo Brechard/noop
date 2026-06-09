@@ -67,6 +67,9 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.noopapp.noop
         PRODUCT_NAME: NOOP
+        # The product is NOOP.app, but tests `@testable import Strand` — pin the Swift module name to
+        # Strand (it would otherwise default to PRODUCT_NAME "NOOP") so the test bundle can import it.
+        PRODUCT_MODULE_NAME: Strand
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         GENERATE_INFOPLIST_FILE: NO
         # Hardened Runtime closes the DYLD_INSERT_LIBRARIES injection vector for the
@@ -93,3 +96,27 @@ targets:
       base:
         GENERATE_INFOPLIST_FILE: YES
         PRODUCT_BUNDLE_IDENTIFIER: com.noopapp.strandtests
+        # The host app's PRODUCT_NAME is "NOOP", not the target name "Strand", so the default
+        # TEST_HOST path (…/Strand.app/…) doesn't exist. Point both at the real NOOP.app product.
+        TEST_HOST: "$(BUILT_PRODUCTS_DIR)/NOOP.app/Contents/MacOS/NOOP"
+        BUNDLE_LOADER: "$(TEST_HOST)"
+# Explicit scheme so the StrandTests bundle is wired into the test action (the auto-generated
+# scheme builds the app but leaves `xcodebuild test` unconfigured — see ClockStuckDetectorTests).
+schemes:
+  Strand:
+    build:
+      targets:
+        Strand: all
+        StrandTests: [test]
+    run:
+      config: Debug
+    test:
+      config: Debug
+      targets:
+        - StrandTests
+    profile:
+      config: Release
+    analyze:
+      config: Debug
+    archive:
+      config: Release

@@ -29,6 +29,21 @@ public final class LiveState: ObservableObject {
     /// won't advance (likely needs a manual reboot; ~never after high-freq-sync removal). Banner-only.
     @Published public var strapNeedsReboot = false
 
+    /// True when the strap is alive (answering commands / streaming live HR) but never returns a
+    /// clock reading — its RTC is lost, so it streams LIVE data while it can't record HISTORY
+    /// (type-47). Drives the clock-stuck banner with restart guidance. See `ClockStuckDetector`.
+    @Published public var strapClockStuck = false
+
+    /// One-shot trigger for the post-connect clock-stuck warning popup. Raised once per connection
+    /// when the strap is found clock-stuck; the shell presents an alert and clears it. Kept separate
+    /// from `strapClockStuck` (which stays true to keep the inline banner visible after dismissal).
+    @Published public var clockStuckAlertPending = false
+
+    /// Escalation: true when a "Restart strap" was already attempted and the clock is STILL stuck on
+    /// the next connect — a soft reboot can't revive a hard-dead RTC, so the banner/popup switch to
+    /// "the restart didn't work; force-reset it by hand". Cleared once the clock comes back.
+    @Published public var strapClockRebootFailed = false
+
     /// Wall time (unix seconds) of the last successfully-completed offload (a sync, even if nothing new
     /// came — i.e. caught up). Drives the sync tile + the staleness nudge.
     @Published public var lastSyncedAt: TimeInterval?

@@ -297,6 +297,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** Fire a haptic buzz on the strap (requires a bonded connection). */
     fun buzz(loops: Int = 2) = ble.buzz(loops)
 
+    /** Restart the connected strap — recovery for a stuck clock (see [WhoopBleClient.rebootStrap]). */
+    fun rebootStrap() = ble.rebootStrap()
+
+    /** Dismiss the one-shot clock-stuck warning dialog (the inline banner persists). */
+    fun dismissClockStuckAlert() = ble.dismissClockStuckAlert()
+
     override fun onCleared() {
         super.onCleared()
         // The BLE client is process-owned (NoopApplication) and may be held up by

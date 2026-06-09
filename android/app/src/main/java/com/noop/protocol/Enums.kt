@@ -92,7 +92,12 @@ enum class CommandNumber(val rawValue: Int) {
     START_RAW_DATA(81),
     STOP_RAW_DATA(82),
     STOP_HAPTICS(122),
-    SELECT_WRIST(123);
+    SELECT_WRIST(123),
+
+    /** Reboot the strap. Used only for the explicit "Restart strap" recovery of a clock-stuck strap
+     *  (whoop_protocol.json: 29 REBOOT_STRAP). Sent from [WhoopBleClient.rebootStrap] — never from a
+     *  general command UI; a reboot restores a lost RTC so the strap can record history again. */
+    REBOOT_STRAP(29);
 
     companion object {
         private val byRaw = entries.associateBy { it.rawValue }

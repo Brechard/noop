@@ -29,6 +29,7 @@ import com.noop.data.WhoopRepository
 import com.noop.protocol.CommandNumber
 import com.noop.protocol.DeviceFamily
 import com.noop.protocol.Framing
+import com.noop.protocol.PacketType
 import com.noop.protocol.Reassembler
 import com.noop.protocol.Streams
 import com.noop.protocol.extractStreams
@@ -80,6 +81,16 @@ data class LiveState(
      *  MG secure handshake that isn't supported yet — so the UI explains that honestly instead of
      *  showing the generic "charge it and put it on" checklist. */
     val whoop5Detected: Boolean = false,
+    /** Strap is alive (answering commands / streaming live HR) but never returns a clock reading —
+     *  its RTC is lost, so it streams LIVE data while it can't record HISTORY (type-47). Drives the
+     *  clock-stuck banner. Port of macOS `LiveState.strapClockStuck` / `ClockStuckDetector`. */
+    val strapClockStuck: Boolean = false,
+    /** Escalation: a "Restart strap" was tried and the clock is STILL stuck on reconnect (a soft
+     *  reboot can't revive a hard-dead RTC) — the banner/popup switch to "force-reset by hand". */
+    val strapClockRebootFailed: Boolean = false,
+    /** One-shot trigger for the post-connect clock-stuck warning dialog (raised once per connection;
+     *  cleared on dismiss). Separate from [strapClockStuck], which keeps the inline banner up. */
+    val clockStuckAlertPending: Boolean = false,
 )
 
 /**
@@ -185,6 +196,10 @@ class WhoopBleClient(
         /** Flush the live buffer after this many frames OR [FLUSH_MAX_INTERVAL_MS], whichever first. */
         private const val FLUSH_MAX_FRAMES = 64
         private const val FLUSH_MAX_INTERVAL_MS = 30_000L
+
+        /** Grace after the connect handshake before flagging a clock-stuck strap. GET_CLOCK normally
+         *  round-trips in ~1s, so no reply by now (on a strap answering other commands) = lost RTC. */
+        private const val CLOCK_STUCK_CHECK_MS = 8_000L
 
         // MARK: Historical-offload timers (ported from BLEManager.swift, same constants).
         /** Periodic re-offload of the type-47 store while connected+bonded. 900s = 15 min (matches WHOOP). */
@@ -355,6 +370,16 @@ class WhoopBleClient(
     /** True while a historical offload is in progress (offload frames route to the Backfiller). */
     @Volatile
     private var backfilling = false
+
+    // ---- Clock-stuck detection (port of macOS ClockStuckDetector + BLEManager wiring) ------------
+    /** GET_CLOCK answered this connection (set when a GET_CLOCK COMMAND_RESPONSE arrives). */
+    private var clockResponded = false
+    /** One-shot gate so the warning dialog pops at most once per connection. Reset each handshake. */
+    private var clockStuckAlerted = false
+    /** A "Restart strap" was attempted. PERSISTS across the reboot's reconnect (unlike the per-connect
+     *  flags) so a still-dead clock afterwards escalates to "force-reset by hand". Cleared when the
+     *  clock comes back. */
+    private var clockRebootAttempted = false
 
     /** Guards the once-per-connect initial offload kick (Swift `backfillStarted`). */
     private var backfillStarted = false
@@ -573,6 +598,53 @@ class WhoopBleClient(
      * RUN_HAPTICS_PATTERN(79) with payload `[patternId=2, loops, 0, 0, 0]`.
      * patternId=2 is the graduated alarm buzz the official WHOOP app uses.
      */
+    /**
+     * Explicit recovery for a clock-stuck strap: send REBOOT_STRAP (29). Only ever called from the
+     * "Restart strap" warning action. A reboot can restore a lost RTC so the strap records history
+     * again; if it's hard-dead the soft reboot won't help, and the next connect escalates to the
+     * hardware force-reset (tracked via [clockRebootAttempted]). WHOOP 4.0 only.
+     */
+    fun rebootStrap() {
+        if (connectedFamily != DeviceFamily.WHOOP4) {
+            log("rebootStrap skipped — WHOOP 4.0 only"); return
+        }
+        clockRebootAttempted = true   // a still-dead clock on reconnect now escalates to "force-reset"
+        send(CommandNumber.REBOOT_STRAP, byteArrayOf(0), withResponse = true)
+        log("→ REBOOT_STRAP (recovery for stuck clock)")
+    }
+
+    /** Mark the strap clock-stuck: keep the inline banner up, raise the dialog once per connection,
+     *  and escalate to "force-reset by hand" if a restart was already tried. Idempotent. */
+    private fun raiseClockStuck() {
+        val alreadyAlerted = clockStuckAlerted
+        if (!alreadyAlerted) clockStuckAlerted = true
+        val s = _state.value
+        _state.value = s.copy(
+            strapClockStuck = true,
+            strapClockRebootFailed = clockRebootAttempted,
+            clockStuckAlertPending = if (alreadyAlerted) s.clockStuckAlertPending else true,
+        )
+        log(
+            if (clockRebootAttempted) "Clock STILL stuck after a restart — needs a hardware force-reset"
+            else "Clock stuck: strap responsive but no RTC reading — can't record history until restarted"
+        )
+    }
+
+    /** The clock came back (or we never flagged it) — clear all clock-stuck state. */
+    private fun clearClockStuck() {
+        clockRebootAttempted = false
+        val s = _state.value
+        if (s.strapClockStuck || s.strapClockRebootFailed) {
+            _state.value = s.copy(strapClockStuck = false, strapClockRebootFailed = false)
+        }
+    }
+
+    /** Dismiss the one-shot clock-stuck dialog (the inline banner stays via [LiveState.strapClockStuck]). */
+    fun dismissClockStuckAlert() {
+        val s = _state.value
+        if (s.clockStuckAlertPending) _state.value = s.copy(clockStuckAlertPending = false)
+    }
+
     fun buzz(loops: Int = 2) {
         val n = loops.coerceIn(0, 255)
         send(CommandNumber.RUN_HAPTICS_PATTERN, byteArrayOf(2, n.toByte(), 0, 0, 0))
@@ -906,6 +978,17 @@ class WhoopBleClient(
                     if (frame.size > 6 && (frame[6].toInt() and 0xFF) == CommandNumber.GET_DATA_RANGE.rawValue) {
                         dataRangeNewestUnix(frame)?.let { strapNewestTs = it }
                     }
+                    // A GET_CLOCK reply means the RTC is alive → clear any clock-stuck state. Its
+                    // ABSENCE (checked after a grace below) is what flags the strap as clock-stuck.
+                    // Must be a genuine COMMAND_RESPONSE (type@4 == 36) for GET_CLOCK (cmd@6 == 11) — a
+                    // bare byte[6]==11 check also matches ~1 Hz REALTIME_DATA (type 40) frames and would
+                    // falsely clear the flag (a real false-negative caught in on-strap testing).
+                    if (frame.size > 6 &&
+                        (frame[4].toInt() and 0xFF) == PacketType.COMMAND_RESPONSE.rawValue &&
+                        (frame[6].toInt() and 0xFF) == CommandNumber.GET_CLOCK.rawValue) {
+                        clockResponded = true
+                        clearClockStuck()
+                    }
 
                     // PERSISTENCE / OFFLOAD ROUTING — port of the didUpdateValueFor tail block.
                     if (backfilling) {
@@ -1078,6 +1161,20 @@ class WhoopBleClient(
         // tail: asyncAfter(1.5s) { requestSync(.connect) } + startBackfillTimer().
         backfillStarted = true
         handler.postDelayed({ requestSync() }, INITIAL_BACKFILL_DELAY_MS)
+
+        // Re-arm clock-stuck detection for this connection (clockRebootAttempted persists, so a
+        // still-dead clock after a restart escalates). Then a prompt check ~8s later: if the strap is
+        // responsive (it answered GET_DATA_RANGE / battery) yet GET_CLOCK never replied, warn right
+        // away — "just after connecting" — instead of waiting for the keep-alive backstop.
+        clockResponded = false
+        clockStuckAlerted = false
+        _state.value = _state.value.copy(strapClockStuck = false, clockStuckAlertPending = false)
+        handler.postDelayed({
+            val s = _state.value
+            val alive = s.batteryPct != null || s.heartRate != null || strapNewestTs != null
+            if (s.connected && !clockResponded && alive) raiseClockStuck()
+        }, CLOCK_STUCK_CHECK_MS)
+
         startBackfillTimer()
         startKeepAlive()
         // Arm realtime HR now if a screen already wants it (Live/Health Monitor opened before the bond
@@ -1136,6 +1233,9 @@ class WhoopBleClient(
                     if (wantsRealtime) send(CommandNumber.TOGGLE_REALTIME_HR, byteArrayOf(1))
                     keepAliveTick += 1
                     if (keepAliveTick % 2 == 0) send(CommandNumber.GET_BATTERY_LEVEL)
+                    // Clock-stuck backstop: strap alive but GET_CLOCK never answered → keep the banner
+                    // up (idempotent; the dialog still only pops once, gated by clockStuckAlerted).
+                    if (!clockResponded && (strapNewestTs != null || s.batteryPct != null)) raiseClockStuck()
                 }
             }
         }

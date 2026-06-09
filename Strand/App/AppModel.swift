@@ -208,6 +208,10 @@ final class AppModel: ObservableObject {
     }
     func disconnect() { ble.disconnect() }
 
+    /// Restart the connected strap — recovery for a stuck clock (see `ClockStuckDetector`). Sends
+    /// REBOOT_STRAP via the BLE engine; surfaced through the clock-stuck banner's "Restart strap".
+    func rebootStrap() { ble.rebootStrap() }
+
     /// Drop the current strap and clear bond state so a newly-picked strap model connects fresh
     /// (lets a user with both a WHOOP 4 and a 5/MG switch between them).
     func prepareStrapSwitch() { ble.prepareForModelSwitch() }

@@ -9,7 +9,10 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -20,6 +23,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.core.view.WindowCompat
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.noop.BuildConfig
@@ -197,6 +201,42 @@ fun NoopRoot() {
     // Existing, onboarded user: render the app, and if they've updated since last launch
     // (stored version behind current), show "What's New" once over the top.
     AppRoot(viewModel = appViewModel)
+
+    // Clock-stuck warning popup — fires just after connecting to a strap whose RTC is dead (live HR
+    // works, but it can't record history). Escalates to a hardware force-reset if a restart didn't help.
+    val live by appViewModel.live.collectAsStateWithLifecycle()
+    if (live.clockStuckAlertPending) {
+        val failed = live.strapClockRebootFailed
+        AlertDialog(
+            onDismissRequest = { appViewModel.dismissClockStuckAlert() },
+            title = { Text(if (failed) "Restarting didn't fix the clock" else "Your strap's clock has stopped") },
+            text = {
+                Text(
+                    if (failed)
+                        "The restart didn't work, so your strap still can't record history. A soft " +
+                            "restart can't revive a fully-drained clock — you'll need to force-reset it " +
+                            "by hand. The steps are on the Today screen."
+                    else
+                        "Live heart rate still works, but your strap can't record recovery, sleep or " +
+                            "strain until its clock is restored — that's why today is empty. Restart it " +
+                            "now, or see the full steps on the Today screen."
+                )
+            },
+            confirmButton = {
+                if (failed) {
+                    TextButton(onClick = { appViewModel.dismissClockStuckAlert() }) { Text("Got it") }
+                } else {
+                    TextButton(onClick = {
+                        appViewModel.rebootStrap()
+                        appViewModel.dismissClockStuckAlert()
+                    }) { Text("Restart strap") }
+                }
+            },
+            dismissButton = if (failed) null else {
+                { TextButton(onClick = { appViewModel.dismissClockStuckAlert() }) { Text("Not now") } }
+            },
+        )
+    }
 
     if (lastSeenChangelog != AppChangelog.CURRENT_VERSION) {
         Dialog(

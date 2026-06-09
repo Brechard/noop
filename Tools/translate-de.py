@@ -452,6 +452,17 @@ DE: dict[str, str] = {
     "Your strap in real time — heart rate and frames as they arrive.": "Dein Strap in Echtzeit — Herzfrequenz und Frames, sobald sie eintreffen.",
     "Your thread starts here.": "Dein Verlauf beginnt hier.",
     "Zone": "Zone",
+    "Your strap's clock has stopped": 'Die Uhr deines Straps steht still',
+    "Restarting didn't fix the clock": 'Der Neustart hat die Uhr nicht behoben',
+    'Restart strap': 'Strap neu starten',
+    'Try restart again': 'Neustart erneut versuchen',
+    'Got it': 'Verstanden',
+    'Restart sent — give it a minute, then reconnect': 'Neustart gesendet – gib ihm eine Minute, dann neu verbinden',
+    "Live heart rate still works, but the strap can't record recovery, sleep or strain until its clock is restored — that's why today is empty. This usually happens after the battery runs flat. A restart often clears it; if it doesn't, the steps below force a full reset.": 'Die Live-Herzfrequenz funktioniert weiterhin, aber der Strap kann Erholung, Schlaf oder Belastung erst aufzeichnen, wenn seine Uhr wiederhergestellt ist — deshalb ist heute leer. Das passiert meist, nachdem der Akku komplett leer war. Ein Neustart behebt es oft; falls nicht, erzwingen die Schritte unten einen vollständigen Reset.',
+    "A restart didn't bring the clock back, so the strap still can't record recovery, sleep or strain. A soft restart can't revive a fully-drained clock — you'll need to force-reset the strap by hand.": 'Ein Neustart hat die Uhr nicht zurückgebracht, daher kann der Strap weiterhin keine Erholung, keinen Schlaf und keine Belastung aufzeichnen. Ein einfacher Neustart kann eine vollständig entladene Uhr nicht wiederherstellen — du musst den Strap manuell zurücksetzen.',
+    'Force-reset: charge it fully, then pull off the battery pack, hold the sensor button 10–15 s, reattach the pack while still holding, then release. To see past data right now, import your WHOOP export in Data Sources.': 'Erzwungener Reset: lade ihn vollständig auf, ziehe dann den Akku-Pack ab, halte die Sensortaste 10–15 s gedrückt, setze den Pack bei weiterhin gedrückter Taste wieder auf und lass dann los. Um vergangene Daten sofort zu sehen, importiere deinen WHOOP-Export unter Datenquellen.',
+    "Live heart rate still works, but your strap can't record recovery, sleep or strain until its clock is restored — that's why today is empty. Restart it now, or see the full steps on the Today screen.": 'Die Live-Herzfrequenz funktioniert weiterhin, aber dein Strap kann Erholung, Schlaf oder Belastung erst aufzeichnen, wenn seine Uhr wiederhergestellt ist — deshalb ist heute leer. Starte ihn jetzt neu oder sieh dir die vollständigen Schritte im Heute-Bildschirm an.',
+    "The restart didn't work, so your strap still can't record history. A soft restart can't revive a fully-drained clock — you'll need to force-reset it by hand. The steps are on the Today screen.": 'Der Neustart hat nicht funktioniert, daher kann dein Strap weiterhin keinen Verlauf aufzeichnen. Ein einfacher Neustart kann eine vollständig entladene Uhr nicht wiederherstellen — du musst ihn manuell zurücksetzen. Die Schritte findest du im Heute-Bildschirm.',
 }
 
 

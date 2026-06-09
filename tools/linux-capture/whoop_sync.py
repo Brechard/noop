@@ -350,7 +350,10 @@ async def _acquire(address, tries=6):
     OBJECT (not the address string) skips bleak's fragile in-connect re-scan."""
     from bleak import BleakScanner
     for i in range(tries):
-        await asyncio.to_thread(subprocess.run, ["bluetoothctl", "disconnect", address], capture_output=True)
+        try:
+            await asyncio.to_thread(subprocess.run, ["bluetoothctl", "disconnect", address], capture_output=True)
+        except FileNotFoundError:
+            pass  # macOS: no bluetoothctl; the strap is already advertising (not BlueZ auto-connected)
         dev = await BleakScanner.find_device_by_address(address, timeout=12.0)
         if dev:
             return dev

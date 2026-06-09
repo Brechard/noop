@@ -28,6 +28,12 @@ struct LiveView: View {
                 // also appears in Settings). A 5/MG strap still bonded to the WHOOP app refuses pairing
                 // with "Encryption is insufficient" — this tells the user to free it and re-pair.
                 if let hint = live.pairingHint { pairingHintBanner(hint) }
+                // Strap alive but its clock is lost → live HR works, history can't record. Explain it
+                // and offer a one-tap restart instead of leaving the user to guess (see ClockStuckDetector).
+                if live.strapClockStuck {
+                    ClockStuckBanner(rebootFailed: live.strapClockRebootFailed,
+                                     onRestart: { model.rebootStrap() })
+                }
                 heartRateCard
                 statusGrid
                 // Show the strap picker whenever we're not actively streaming, so a user with both a
