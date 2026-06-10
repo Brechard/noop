@@ -50,7 +50,7 @@ public final class BLEManager: NSObject, ObservableObject {
     /// Clock-stuck watchdog: the strap answers commands / streams live HR but never returns
     /// GET_CLOCK → its RTC is lost, so it can't commit type-47 history. Surfaced as the restart-
     /// guidance banner rather than leaving Today silently empty. See `ClockStuckDetector`.
-    private var clockStuckDetector = ClockStuckDetector(confirmAfterSeconds: 20)
+    private var clockStuckDetector = ClockStuckDetector()
     /// Gates the clock-stuck warning popup to once per connection (the inline banner can persist; the
     /// alert shouldn't re-pop after the user dismisses it). Reset in the connect handshake.
     private var clockStuckAlerted = false
@@ -612,23 +612,25 @@ public final class BLEManager: NSObject, ObservableObject {
         }   // re-arm so it can't lapse
         keepAliveTick += 1
         if keepAliveTick % 2 == 0 { send(.getBatteryLevel, payload: []) }  // ~every 60s
+        send(.getDataRange, payload: [])   // refresh the strap's newest-record marker for the watchdog
 
-        // Clock-stuck watchdog: the strap is answering (we have a battery reading and/or live HR) and
-        // we asked for its clock on connect, but it never replied → its RTC is lost. It can still
-        // stream live HR, but it can't commit new history. Surface restart guidance instead of an
-        // unexplained empty dashboard. (Re-armed each connection in the connect handshake.)
-        let strapAlive = state.batteryPct != nil || state.heartRate != nil || strapNewestTs != nil
-        let clockStuck = clockStuckDetector.observe(strapAlive: strapAlive && clockRequested,
-                                                    clockKnown: clockRef != nil,
-                                                    now: Date().timeIntervalSince1970)
-        if clockStuck { raiseClockStuck() }
-        else if state.strapClockStuck { state.strapClockStuck = false }
+        // "Worn but not recording" watchdog: the strap's newest stored record (GET_DATA_RANGE) is
+        // stale while it's on a wrist → its clock is stuck and it can't commit history (live HR still
+        // works). Clears the moment a recording strap reports a fresh record. (Re-armed each connect.)
+        if clockStuckDetector.isStuck(strapNewestTs: strapNewestTs, worn: state.worn,
+                                      now: Int(Date().timeIntervalSince1970)) {
+            raiseClockStuck()
+        } else {
+            clearClockStuck()
+        }
     }
 
-    /// True once the strap looks responsive this session (it answered battery/data-range, or live HR
-    /// is flowing) — used to tell "clock-stuck" from "strap simply silent / not connected".
-    private var strapLooksAlive: Bool {
-        state.batteryPct != nil || state.heartRate != nil || strapNewestTs != nil
+    /// The strap is recording again (or isn't worn) — clear all clock-stuck state, including a prior
+    /// failed-reboot escalation, so a recovered strap stops nagging.
+    private func clearClockStuck() {
+        clockRebootAttempted = false
+        if state.strapClockStuck { state.strapClockStuck = false }
+        if state.strapClockRebootFailed { state.strapClockRebootFailed = false }
     }
 
     /// Mark the strap clock-stuck: keep the inline banner up, and raise the warning popup once per
@@ -1140,7 +1142,7 @@ extension BLEManager: CBPeripheralDelegate {
         backfillStarted = true
         // Re-arm the clock-stuck watchdog for this fresh connection (clears any stale banner; a real
         // GET_CLOCK reply this session clears it, a persistent no-reply re-raises it after the grace).
-        clockStuckDetector = ClockStuckDetector(confirmAfterSeconds: 20)
+        clockStuckDetector = ClockStuckDetector()
         clockStuckAlerted = false
         state.strapClockStuck = false
         state.clockStuckAlertPending = false
@@ -1166,13 +1168,15 @@ extension BLEManager: CBPeripheralDelegate {
         // SEND_HISTORICAL runs on a settled link, like the paced Mac prototype. beginBackfill is itself
         // gated on connectHandshakeDone so a racing foreground/restore trigger can't fire it early.
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in self?.requestSync(.connect) }
-        // Prompt clock-stuck warning: a few seconds after the handshake, if the strap is responsive
-        // (it answered battery / data-range) yet never returned GET_CLOCK, surface the popup right
-        // away — "just after connecting" — instead of waiting for the keep-alive backstop. GET_CLOCK
-        // normally round-trips in ~1s, so 8s with no reply on a live strap means its RTC is lost.
+        // Prompt clock-stuck warning: a few seconds after the handshake (GET_DATA_RANGE has answered
+        // by now), if the strap is worn but its newest stored record is stale, surface the popup right
+        // away — "just after connecting" — rather than waiting for the keep-alive backstop.
         DispatchQueue.main.asyncAfter(deadline: .now() + 8) { [weak self] in
-            guard let self, state.connected, clockRequested, clockRef == nil, strapLooksAlive else { return }
-            raiseClockStuck()
+            guard let self, state.connected else { return }
+            if clockStuckDetector.isStuck(strapNewestTs: strapNewestTs, worn: state.worn,
+                                          now: Int(Date().timeIntervalSince1970)) {
+                raiseClockStuck()
+            }
         }
         startBackfillTimer()   // re-offload the type-47 store every backfillIntervalSeconds
         startKeepAlive()       // always-ping: re-arm realtime, poll battery, watchdog the link
@@ -1256,10 +1260,6 @@ extension BLEManager: CBPeripheralDelegate {
                         clockRef = ref
                         collector?.clockRef = ref                  // unblocks buffered persistence
                         backfiller?.clockRef = ref                 // unblocks historical chunk decode
-                        // The clock came back — clear any clock-stuck state (incl. a prior failed reboot).
-                        clockRebootAttempted = false
-                        if state.strapClockStuck { state.strapClockStuck = false }
-                        if state.strapClockRebootFailed { state.strapClockRebootFailed = false }
                         log("Clock correlated: device=\(ref.device) wall=\(ref.wall)")
                         // Conditional SET_CLOCK (mirrors WHOOP): only when the strap RTC has drifted /
                         // is frozen — not blindly every connect. Offload doesn't depend on this (it uses

@@ -2,41 +2,37 @@ import XCTest
 @testable import Strand
 
 final class ClockStuckDetectorTests: XCTestCase {
+    let now = 1_700_000_000                       // arbitrary "now" in unix seconds
+    let day = 86_400
+    let det = ClockStuckDetector()                // default 5-day stale threshold
 
-    func testAliveWithKnownClockIsNeverStuck() {
-        var d = ClockStuckDetector(confirmAfterSeconds: 20)
-        XCTAssertFalse(d.observe(strapAlive: true, clockKnown: true, now: 0))
-        XCTAssertFalse(d.observe(strapAlive: true, clockKnown: true, now: 1000))
+    func testWornWithRecentRecordIsNotStuck() {
+        // A recording strap's newest record is always within minutes of now.
+        XCTAssertFalse(det.isStuck(strapNewestTs: now - 60, worn: true, now: now))
+        XCTAssertFalse(det.isStuck(strapNewestTs: now - 12 * 3600, worn: true, now: now))
     }
 
-    func testNotAliveIsNeverStuck() {
-        var d = ClockStuckDetector(confirmAfterSeconds: 20)
-        XCTAssertFalse(d.observe(strapAlive: false, clockKnown: false, now: 0))
-        XCTAssertFalse(d.observe(strapAlive: false, clockKnown: false, now: 1000))
+    func testWornWithMonthsStaleRecordIsStuck() {
+        // The dead-clock strap was frozen ~6 months back while being worn.
+        XCTAssertTrue(det.isStuck(strapNewestTs: now - 180 * day, worn: true, now: now))
     }
 
-    func testAliveWithoutClockBecomesStuckOnlyAfterGrace() {
-        var d = ClockStuckDetector(confirmAfterSeconds: 20)
-        XCTAssertFalse(d.observe(strapAlive: true, clockKnown: false, now: 100))  // first sight: start timer
-        XCTAssertFalse(d.observe(strapAlive: true, clockKnown: false, now: 115))  // within grace
-        XCTAssertTrue(d.observe(strapAlive: true, clockKnown: false, now: 120))   // grace elapsed → stuck
+    func testNotWornIsNeverStuck() {
+        // Off-wrist: an old newest record is expected (not recording), not a fault to nag about.
+        XCTAssertFalse(det.isStuck(strapNewestTs: now - 180 * day, worn: false, now: now))
     }
 
-    func testClockArrivingClearsAndResetsTheTimer() {
-        var d = ClockStuckDetector(confirmAfterSeconds: 20)
-        _ = d.observe(strapAlive: true, clockKnown: false, now: 100)              // start timer
-        XCTAssertFalse(d.observe(strapAlive: true, clockKnown: true, now: 130))   // clock arrived → clear
-        // Timer must have reset: a fresh alive-without-clock run needs the full grace again.
-        XCTAssertFalse(d.observe(strapAlive: true, clockKnown: false, now: 131))
-        XCTAssertFalse(d.observe(strapAlive: true, clockKnown: false, now: 145))  // < grace from 131
-        XCTAssertTrue(d.observe(strapAlive: true, clockKnown: false, now: 151))   // >= grace from 131
+    func testNoRangeYetIsNotStuck() {
+        XCTAssertFalse(det.isStuck(strapNewestTs: nil, worn: true, now: now))
     }
 
-    func testDisappearingAliveResetsTimer() {
-        var d = ClockStuckDetector(confirmAfterSeconds: 20)
-        _ = d.observe(strapAlive: true, clockKnown: false, now: 100)              // start timer
-        XCTAssertFalse(d.observe(strapAlive: false, clockKnown: false, now: 110)) // strap quiet → reset
-        XCTAssertFalse(d.observe(strapAlive: true, clockKnown: false, now: 115))  // restart timer at 115
-        XCTAssertTrue(d.observe(strapAlive: true, clockKnown: false, now: 135))   // >= grace from 115
+    func testImplausibleFutureRecordIsStuck() {
+        // A reset/garbage RTC can stamp records in the future (we saw a 2029 reading).
+        XCTAssertTrue(det.isStuck(strapNewestTs: now + 3 * day, worn: true, now: now))
+    }
+
+    func testThresholdBoundary() {
+        XCTAssertFalse(det.isStuck(strapNewestTs: now - 4 * day, worn: true, now: now)) // under 5d
+        XCTAssertTrue(det.isStuck(strapNewestTs: now - 6 * day, worn: true, now: now))  // over 5d
     }
 }
