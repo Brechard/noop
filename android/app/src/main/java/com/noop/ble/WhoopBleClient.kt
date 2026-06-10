@@ -222,9 +222,14 @@ class WhoopBleClient(
         private const val FLUSH_MAX_FRAMES = 64
         private const val FLUSH_MAX_INTERVAL_MS = 30_000L
 
-        /** Grace after the connect handshake before flagging a clock-stuck strap. GET_CLOCK normally
-         *  round-trips in ~1s, so no reply by now (on a strap answering other commands) = lost RTC. */
+        /** Grace after the connect handshake before the clock-stuck check — by then GET_DATA_RANGE
+         *  (and GET_CLOCK, when the strap serves it) have round-tripped. */
         private const val CLOCK_STUCK_CHECK_MS = 8_000L
+
+        /** A worn strap whose newest stored record is older than this isn't recording. 5 days cleanly
+         *  separates a dead clock (months stale / garbage stamps) from a healthy strap (newest is
+         *  always recent) and from a strap merely off-wrist for a day or two. */
+        private const val CLOCK_STUCK_STALE_S = 5L * 86_400L
 
         // MARK: Historical-offload timers (ported from BLEManager.swift, same constants).
         /** Periodic re-offload of the type-47 store while connected+bonded. 900s = 15 min (matches WHOOP). */
@@ -496,8 +501,12 @@ class WhoopBleClient(
     private val analyzeAfterBackfillScheduled = java.util.concurrent.atomic.AtomicBoolean(false)
 
     // ---- Clock-stuck detection (port of macOS ClockStuckDetector + BLEManager wiring) ------------
-    /** GET_CLOCK answered this connection (set when a GET_CLOCK COMMAND_RESPONSE arrives). */
-    private var clockResponded = false
+    /** `wall - device` from the latest GET_CLOCK reply, when one arrived. Used to re-base
+     *  [strapNewestTs] for a strap whose RTC is alive but grossly behind (FIX #72's case: it records,
+     *  just misdated — correctedWall fixes the data, so it must NOT be flagged). Null when GET_CLOCK
+     *  never answered — which alone proves nothing: hardware testing showed a strap that records
+     *  perfectly while staying silent on GET_CLOCK. */
+    private var strapClockOffsetSecs: Long? = null
     /** One-shot gate so the warning dialog pops at most once per connection. Reset each handshake. */
     private var clockStuckAlerted = false
     /** A "Restart strap" was attempted. PERSISTS across the reboot's reconnect (unlike the per-connect
@@ -793,6 +802,25 @@ class WhoopBleClient(
         log("→ REBOOT_STRAP (recovery for stuck clock)")
     }
 
+    /**
+     * The strap is worn but isn't recording. Port of macOS `ClockStuckDetector.isStuck`: a healthy,
+     * worn strap's newest stored record ([strapNewestTs], from GET_DATA_RANGE) is always within
+     * minutes of now; a stuck-clock strap is frozen far in the past or stamped implausibly in the
+     * future. A grossly-behind-but-alive RTC (it records, just misdated — FIX #72 re-bases the data
+     * on offload) is re-based by [strapClockOffsetSecs] first, so it is NOT flagged. We deliberately
+     * do NOT key off GET_CLOCK silence: hardware testing showed a strap that records perfectly while
+     * never answering GET_CLOCK.
+     */
+    private fun isClockStuck(): Boolean {
+        if (!_state.value.worn) return false
+        val newest = strapNewestTs ?: return false
+        // Same gross-staleness gate as correctedWall: a small offset is normal drift, not re-based.
+        val rebase = strapClockOffsetSecs?.takeIf { kotlin.math.abs(it) > 86_400L } ?: 0L
+        val age = System.currentTimeMillis() / 1000 - (newest + rebase)
+        return age > CLOCK_STUCK_STALE_S   // frozen far in the past
+            || age < -86_400L              // implausibly in the future → reset/garbage RTC
+    }
+
     /** Mark the strap clock-stuck: keep the inline banner up, raise the dialog once per connection,
      *  and escalate to "force-reset by hand" if a restart was already tried. Idempotent. */
     private fun raiseClockStuck() {
@@ -806,7 +834,7 @@ class WhoopBleClient(
         )
         log(
             if (clockRebootAttempted) "Clock STILL stuck after a restart — needs a hardware force-reset"
-            else "Clock stuck: strap responsive but no RTC reading — can't record history until restarted"
+            else "Clock stuck: worn but newest stored record is stale — not recording history"
         )
     }
 
@@ -1195,16 +1223,19 @@ class WhoopBleClient(
                     if (frame.size > cmdOff && (frame[cmdOff].toInt() and 0xFF) == CommandNumber.GET_DATA_RANGE.rawValue) {
                         dataRangeNewestUnix(frame)?.let { strapNewestTs = it }
                     }
-                    // A GET_CLOCK reply means the RTC is alive → clear any clock-stuck state. Its
-                    // ABSENCE (checked after a grace below) is what flags the strap as clock-stuck.
-                    // Must be a genuine COMMAND_RESPONSE (type@4 == 36) for GET_CLOCK (cmd@6 == 11) — a
-                    // bare byte[6]==11 check also matches ~1 Hz REALTIME_DATA (type 40) frames and would
-                    // falsely clear the flag (a real false-negative caught in on-strap testing).
-                    if (frame.size > 6 &&
+                    // GET_CLOCK reply → capture the (wall - device) offset so the staleness watchdog
+                    // can re-base a grossly-behind-but-recording RTC (FIX #72's case) instead of
+                    // flagging it. Must be a genuine COMMAND_RESPONSE (type@4 == 36) for GET_CLOCK
+                    // (cmd@6 == 11) — a bare byte[6]==11 check also matches ~1 Hz REALTIME_DATA
+                    // (type 40) frames (a real false-negative caught in on-strap testing).
+                    if (frame.size >= 13 &&
                         (frame[4].toInt() and 0xFF) == PacketType.COMMAND_RESPONSE.rawValue &&
                         (frame[6].toInt() and 0xFF) == CommandNumber.GET_CLOCK.rawValue) {
-                        clockResponded = true
-                        clearClockStuck()
+                        val device = (frame[9].toLong() and 0xFF) or
+                            ((frame[10].toLong() and 0xFF) shl 8) or
+                            ((frame[11].toLong() and 0xFF) shl 16) or
+                            ((frame[12].toLong() and 0xFF) shl 24)
+                        strapClockOffsetSecs = System.currentTimeMillis() / 1000 - device
                     }
 
                     // PERSISTENCE / OFFLOAD ROUTING — port of the didUpdateValueFor tail block.
@@ -1436,16 +1467,14 @@ class WhoopBleClient(
         handler.postDelayed({ requestSync() }, INITIAL_BACKFILL_DELAY_MS)
 
         // Re-arm clock-stuck detection for this connection (clockRebootAttempted persists, so a
-        // still-dead clock after a restart escalates). Then a prompt check ~8s later: if the strap is
-        // responsive (it answered GET_DATA_RANGE / battery) yet GET_CLOCK never replied, warn right
-        // away — "just after connecting" — instead of waiting for the keep-alive backstop.
-        clockResponded = false
+        // still-dead clock after a restart escalates). Then a prompt check ~8s later (GET_DATA_RANGE
+        // has answered by now): if the strap is worn but its newest stored record is stale, warn
+        // right away — "just after connecting" — instead of waiting for the keep-alive backstop.
+        strapClockOffsetSecs = null
         clockStuckAlerted = false
         _state.value = _state.value.copy(strapClockStuck = false, clockStuckAlertPending = false)
         handler.postDelayed({
-            val s = _state.value
-            val alive = s.batteryPct != null || s.heartRate != null || strapNewestTs != null
-            if (s.connected && !clockResponded && alive) raiseClockStuck()
+            if (_state.value.connected && isClockStuck()) raiseClockStuck()
         }, CLOCK_STUCK_CHECK_MS)
 
         startBackfillTimer()
@@ -1512,9 +1541,10 @@ class WhoopBleClient(
                     if (wantsRealtime) send(CommandNumber.TOGGLE_REALTIME_HR, byteArrayOf(1))
                     keepAliveTick += 1
                     if (keepAliveTick % 2 == 0) send(CommandNumber.GET_BATTERY_LEVEL)
-                    // Clock-stuck backstop: strap alive but GET_CLOCK never answered → keep the banner
-                    // up (idempotent; the dialog still only pops once, gated by clockStuckAlerted).
-                    if (!clockResponded && (strapNewestTs != null || s.batteryPct != null)) raiseClockStuck()
+                    send(CommandNumber.GET_DATA_RANGE)   // refresh the newest-record marker for the watchdog
+                    // "Worn but not recording" watchdog: stale newest record while on a wrist → stuck
+                    // clock; clears the moment a recording strap reports a fresh record.
+                    if (isClockStuck()) raiseClockStuck() else clearClockStuck()
                 }
             }
         }

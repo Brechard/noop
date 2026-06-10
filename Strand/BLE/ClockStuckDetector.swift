@@ -27,13 +27,20 @@ struct ClockStuckDetector {
     /// - Parameters:
     ///   - strapNewestTs: newest record the strap reports having (`GET_DATA_RANGE`), unix seconds; nil
     ///     until it has answered.
+    ///   - clockOffset: `wall - device` from a GET_CLOCK correlation, when one exists. A strap whose
+    ///     RTC is alive but grossly behind (sat unused for months) still records — its records just
+    ///     carry stale stamps that FIX #72 (`correctedWall`) re-bases on offload. Re-base the newest
+    ///     marker by the same rule here, so that strap is NOT flagged (it's recording; the data is
+    ///     corrected). Nil when GET_CLOCK never answered (some healthy straps stay silent on it).
     ///   - worn: the strap is currently on a wrist, so it *should* be recording. Gates out a strap
     ///     that's simply been off-wrist for a while (its old newest record is expected, not a fault).
     ///   - now: wall clock, unix seconds.
     /// - Returns: true when the strap is worn but its newest record is stale (or implausibly future).
-    func isStuck(strapNewestTs: Int?, worn: Bool, now: Int) -> Bool {
+    func isStuck(strapNewestTs: Int?, clockOffset: Int? = nil, worn: Bool, now: Int) -> Bool {
         guard worn, let newest = strapNewestTs else { return false }
-        let age = now - newest
+        // Same gross-staleness gate as correctedWall: a small offset is normal drift, not re-based.
+        let rebase = clockOffset.map { abs($0) > 86_400 ? $0 : 0 } ?? 0
+        let age = now - (newest + rebase)
         return age > staleThresholdSeconds   // frozen far in the past
             || age < -86_400                 // implausibly in the future → reset/garbage RTC
     }

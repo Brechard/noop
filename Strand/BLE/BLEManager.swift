@@ -642,7 +642,9 @@ public final class BLEManager: NSObject, ObservableObject {
         // "Worn but not recording" watchdog: the strap's newest stored record (GET_DATA_RANGE) is
         // stale while it's on a wrist → its clock is stuck and it can't commit history (live HR still
         // works). Clears the moment a recording strap reports a fresh record. (Re-armed each connect.)
-        if clockStuckDetector.isStuck(strapNewestTs: strapNewestTs, worn: state.worn,
+        if clockStuckDetector.isStuck(strapNewestTs: strapNewestTs,
+                                      clockOffset: clockRef.map { $0.wall - $0.device },
+                                      worn: state.worn,
                                       now: Int(Date().timeIntervalSince1970)) {
             raiseClockStuck()
         } else {
@@ -669,7 +671,7 @@ public final class BLEManager: NSObject, ObservableObject {
             state.clockStuckAlertPending = true
             log(clockRebootAttempted
                 ? "Clock STILL stuck after a restart — needs a hardware force-reset"
-                : "Clock stuck: strap responsive but no RTC reading — can't record history until restarted")
+                : "Clock stuck: worn but newest stored record is stale — not recording history")
         }
     }
 
@@ -1215,7 +1217,9 @@ extension BLEManager: CBPeripheralDelegate {
         // away — "just after connecting" — rather than waiting for the keep-alive backstop.
         DispatchQueue.main.asyncAfter(deadline: .now() + 8) { [weak self] in
             guard let self, state.connected else { return }
-            if clockStuckDetector.isStuck(strapNewestTs: strapNewestTs, worn: state.worn,
+            if clockStuckDetector.isStuck(strapNewestTs: strapNewestTs,
+                                          clockOffset: clockRef.map { $0.wall - $0.device },
+                                          worn: state.worn,
                                           now: Int(Date().timeIntervalSince1970)) {
                 raiseClockStuck()
             }
