@@ -30,4 +30,35 @@ class ChartSelectionLabelTest {
         lineChartSelectionLabel(41.5, { v -> seen = v; "x" })
         assertEquals(41.5, seen!!, 0.0)
     }
+
+    @Test fun anIndexAwareFormatterCanIncludeXAxisContext() {
+        var seenIndex = -1
+        var seenValue = 0.0
+        val label = lineChartSelectionLabel(
+            index = 7,
+            value = 84.0,
+            formatValue = { "value-only" },
+            formatSelectionLabel = { index, value ->
+                seenIndex = index
+                seenValue = value
+                "84 bpm · 14:35"
+            },
+        )
+
+        assertEquals("84 bpm · 14:35", label)
+        assertEquals(7, seenIndex)
+        assertEquals(84.0, seenValue, 0.0)
+    }
+
+    @Test fun indexAwarePathFallsBackToTheExistingValueFormatter() {
+        assertEquals(
+            "2.7",
+            lineChartSelectionLabel(
+                index = 3,
+                value = 13.0,
+                formatValue = { UnitFormatter.effortDisplay(it, EffortScale.WHOOP) },
+                formatSelectionLabel = null,
+            ),
+        )
+    }
 }

@@ -4843,6 +4843,9 @@ private fun OverviewHRChart(
     var plotW by remember { mutableStateOf(0f) }
     var plotH by remember { mutableStateOf(0f) }
     val density = LocalDensity.current
+    val selectionTimeFormatter = remember {
+        DateTimeFormatter.ofPattern("HH:mm", Locale.US).withZone(ZoneId.systemDefault())
+    }
 
     // ── time → x helpers ──
     // Fractional list index for a wall-clock unix-seconds time, interpolating between bucket
@@ -4935,6 +4938,16 @@ private fun OverviewHRChart(
             color = Palette.metricRose,
             fill = true,
             selectionEnabled = true,
+            formatSelectionLabel = { index, value ->
+                val time = buckets.getOrNull(index)?.let {
+                    selectionTimeFormatter.format(Instant.ofEpochSecond(it.bucket))
+                }
+                if (time == null) {
+                    "${value.roundToInt()} bpm"
+                } else {
+                    "${value.roundToInt()} bpm · $time"
+                }
+            },
         )
 
         // 2) Wake divider + dashed rules + glow end-cap, drawn in one Canvas ON TOP of the line.

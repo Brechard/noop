@@ -214,6 +214,10 @@ fun LineChart(
     // the 0-21 scale) pass their axis formatter so the label can't leak the stored scale as a bare
     // unconverted number. Default null keeps every other caller byte-identical.
     formatValue: ((Double) -> String)? = null,
+    // Optional index-aware formatter for charts whose selection label also needs x-axis context (for
+    // example Today's HR chart shows both the selected bpm and its bucket time). It takes precedence
+    // over [formatValue]; null preserves the existing value-only label for every other chart.
+    formatSelectionLabel: ((index: Int, value: Double) -> String)? = null,
 ) {
     val cleanValues = remember(values) { values.filter { it.isFinite() } }
     var selectedIndex by remember(cleanValues) { mutableIntStateOf(-1) }
@@ -368,7 +372,12 @@ fun LineChart(
                             drawCircle(color = Palette.surfaceBase.copy(alpha = StrandAlpha.chartShadow), radius = 9f, center = p)
                             drawCircle(color = color, radius = 4.5f, center = p)
                             drawContext.canvas.nativeCanvas.apply {
-                                val label = lineChartSelectionLabel(cleanValues[selectedIndex], formatValue)
+                                val label = lineChartSelectionLabel(
+                                    index = selectedIndex,
+                                    value = cleanValues[selectedIndex],
+                                    formatValue = formatValue,
+                                    formatSelectionLabel = formatSelectionLabel,
+                                )
                                 drawText(label, 8f, 32f, markerPaint)
                             }
                         }
@@ -442,6 +451,15 @@ private fun nearestIndexForX(count: Int, width: Float, x: Float): Int {
  *  near-integer-collapsing default. Split out so the fallback choice is JVM-testable. */
 internal fun lineChartSelectionLabel(value: Double, formatValue: ((Double) -> String)?): String =
     formatValue?.invoke(value) ?: formatLineValue(value)
+
+/** Index-aware selection label used when the x value matters too. The richer formatter wins when
+ * supplied; otherwise this delegates to the long-standing value-only formatting path. */
+internal fun lineChartSelectionLabel(
+    index: Int,
+    value: Double,
+    formatValue: ((Double) -> String)?,
+    formatSelectionLabel: ((Int, Double) -> String)?,
+): String = formatSelectionLabel?.invoke(index, value) ?: lineChartSelectionLabel(value, formatValue)
 
 private fun formatLineValue(value: Double): String {
     if (!value.isFinite()) return "-"
