@@ -83,8 +83,14 @@ The debug APK lands at `app/build/outputs/apk/full/debug/app-full-debug.apk`.
 
 Debug and production install side-by-side. The debug build uses application id
 `com.noop.brechard.debug`, launcher name **NOOP Dev**, a violet icon with a **DEV** badge, and a
-persistent **DEV BUILD** pill above the app content. Production remains `com.noop.brechard` with the
-standard **NOOP** name and icon.
+persistent **DEV BUILD · WHOOP HISTORY READ-ONLY** pill above the app content. Production remains
+`com.noop.brechard` with the standard **NOOP** name and icon.
+
+The distinction is also a data-safety boundary: **only `fullRelease` may request and acknowledge
+stored WHOOP history**. Debug and demo builds can still exercise live heart-rate streaming, but
+they cannot send `SEND_HISTORICAL_DATA` or `HISTORICAL_DATA_RESULT`, so they cannot cause the strap
+to trim retained history before production has stored it. Use synthetic/imported data when testing
+historical screens in development.
 
 > **About `gradle-wrapper.jar`:** the wrapper scripts (`gradlew`, `gradlew.bat`) and
 > `gradle/wrapper/gradle-wrapper.properties` are present, but the binary

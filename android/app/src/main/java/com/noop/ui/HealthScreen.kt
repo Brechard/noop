@@ -62,6 +62,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
+import com.noop.BuildPolicy
 import com.noop.analytics.Baselines
 import com.noop.analytics.IllnessSignalEngine
 import com.noop.analytics.V5HealthSignals
@@ -229,13 +230,20 @@ private fun SyncStatusSection(vm: AppViewModel, onSyncNow: () -> Unit) {
     // ~1Hz churn to the (cheap) sync card alone. The fields read below are slow-changing; only this
     // leaf re-runs per tick. Appearance + behaviour identical.
     val live by vm.live.collectAsStateWithLifecycle()
+    val historyAuthority = BuildPolicy.canConsumeWhoopHistory
     // The strap link is usable for a manual offload kick (matches WhoopBleClient.syncNow's own gate).
-    val canSync = live.connected && live.bonded && !live.backfilling
+    val canSync = historyAuthority && live.connected && live.bonded && !live.backfilling
     Column(verticalArrangement = Arrangement.spacedBy(Metrics.gap)) {
         SectionHeader(
             "Sync",
             overline = "Strap history",
-            trailing = if (live.connected) (if (live.bonded) "Connected" else "Pairing…") else "Offline",
+            trailing = if (!historyAuthority) {
+                "Protected"
+            } else if (live.connected) {
+                if (live.bonded) "Connected" else "Pairing…"
+            } else {
+                "Offline"
+            },
         )
 
         NoopCard(tint = Palette.chargeColor) {
@@ -243,6 +251,11 @@ private fun SyncStatusSection(vm: AppViewModel, onSyncNow: () -> Unit) {
                 // Status line: an in-progress note while syncing (with the live chunk count), an honest
                 // "not connected" pill, a last-synced read-out, else a "ready to sync"/"pairing" pill.
                 when {
+                    !historyAuthority -> StatePill(
+                        title = "WHOOP history protected",
+                        tone = StrandTone.Positive,
+                        showsDot = false,
+                    )
                     live.backfilling -> SyncingHistoryNote(chunks = live.syncChunksThisSession)
                     !live.connected -> StatePill(
                         title = "No strap connected",
@@ -274,13 +287,20 @@ private fun SyncStatusSection(vm: AppViewModel, onSyncNow: () -> Unit) {
                 // connected+bonded and not already syncing; the gated BLE entry point is a safe no-op
                 // otherwise. (Total pending records are unknowable from the protocol, so no progress %.)
                 NoopButton(
-                    text = if (live.backfilling) "Syncing…" else "Sync now",
+                    text = when {
+                        !historyAuthority -> "Production sync only"
+                        live.backfilling -> "Syncing…"
+                        else -> "Sync now"
+                    },
                     leadingIcon = Icons.Filled.Sync,
                     kind = NoopButtonKind.Secondary,
                     fullWidth = true,
                     enabled = canSync,
                     modifier = Modifier.semantics {
-                        contentDescription = if (canSync) {
+                        contentDescription = if (!historyAuthority) {
+                            "Production sync only. This build cannot consume or acknowledge stored " +
+                                "WHOOP history."
+                        } else if (canSync) {
                             "Sync now. Pulls your strap's stored history immediately, without waiting " +
                                 "for the next automatic sync."
                         } else if (live.backfilling) {
@@ -293,7 +313,7 @@ private fun SyncStatusSection(vm: AppViewModel, onSyncNow: () -> Unit) {
                 )
 
                 Text(
-                    syncHelperText(live),
+                    syncHelperText(live, historyAuthority),
                     style = NoopType.footnote,
                     color = Palette.textTertiary,
                 )
@@ -304,7 +324,9 @@ private fun SyncStatusSection(vm: AppViewModel, onSyncNow: () -> Unit) {
 
 /** The helper line below the Sync-now button: explains the current state (syncing / offline / pairing /
  *  ready), copy-matched to HealthView.swift's SyncStatusSection.helperText. */
-private fun syncHelperText(live: LiveState): String = when {
+private fun syncHelperText(live: LiveState, historyAuthority: Boolean): String = when {
+    !historyAuthority -> "This build may stream live heart rate, but it cannot request or acknowledge " +
+        "stored WHOOP history. Open production to sync without risking a split database."
     live.backfilling -> "Pulling your strap's stored history. This drains oldest-first; a deep backlog " +
         "now continues automatically across passes instead of waiting between syncs."
     !live.connected -> "Connect your strap to sync its stored history. Until then, only imported data " +

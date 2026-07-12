@@ -19,6 +19,18 @@ class SyncNowGateTest {
     }
 
     @Test
+    fun blocksSync_whenBuildIsNotHistoryAuthority() {
+        assertFalse(
+            WhoopBleClient.canRequestSync(
+                connected = true,
+                bonded = true,
+                backfilling = false,
+                historyAuthority = false,
+            ),
+        )
+    }
+
+    @Test
     fun blocksSync_whenNotConnected() {
         // Disconnected: the command channel is gone — a kick would just be dropped by send().
         assertFalse(WhoopBleClient.canRequestSync(connected = false, bonded = true, backfilling = false))
@@ -42,5 +54,37 @@ class SyncNowGateTest {
     fun blocksSync_whenDisconnectedMidBackfill() {
         // A dropout mid-backfill: every precondition that matters is false — still a no-op.
         assertFalse(WhoopBleClient.canRequestSync(connected = false, bonded = false, backfilling = true))
+    }
+
+    @Test
+    fun blocksBothHistoryTransferCommands_inReadOnlyBuild() {
+        assertTrue(
+            WhoopBleClient.shouldBlockHistoryCommand(
+                historyAuthority = false,
+                cmd = com.noop.protocol.CommandNumber.SEND_HISTORICAL_DATA,
+            ),
+        )
+        assertTrue(
+            WhoopBleClient.shouldBlockHistoryCommand(
+                historyAuthority = false,
+                cmd = com.noop.protocol.CommandNumber.HISTORICAL_DATA_RESULT,
+            ),
+        )
+    }
+
+    @Test
+    fun allowsHistoryTransferCommands_onlyForAuthorityBuild() {
+        assertFalse(
+            WhoopBleClient.shouldBlockHistoryCommand(
+                historyAuthority = true,
+                cmd = com.noop.protocol.CommandNumber.HISTORICAL_DATA_RESULT,
+            ),
+        )
+        assertFalse(
+            WhoopBleClient.shouldBlockHistoryCommand(
+                historyAuthority = false,
+                cmd = com.noop.protocol.CommandNumber.TOGGLE_REALTIME_HR,
+            ),
+        )
     }
 }

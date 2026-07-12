@@ -562,7 +562,7 @@ private fun DebugBuildBar() {
             contentAlignment = Alignment.Center,
         ) {
             StatePill(
-                title = "DEV BUILD",
+                title = "DEV BUILD · WHOOP HISTORY READ-ONLY",
                 tone = StrandTone.Warning,
                 showsDot = false,
             )

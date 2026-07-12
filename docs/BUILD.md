@@ -286,6 +286,12 @@ facts in `WhoopProtocol/Resources/whoop_protocol.json` are language-agnostic). B
 instructions live in **`android/README.md`** — open the `android/` directory in Android Studio, let
 Gradle sync, and run on a device with Bluetooth (an emulator cannot reach a physical strap).
 
+For side-by-side safety, Android build variants have different WHOOP-history authority:
+`fullRelease` is the only variant allowed to request and acknowledge stored strap history.
+`fullDebug` and every demo variant are live-stream/read-only clients; they cannot send the history
+request or trim acknowledgement commands. This keeps production as the single owner of the strap's
+finite retained-history queue while developers test live behavior or imported/synthetic history.
+
 > The macOS app remains the reference implementation; the shared packages define the protocol,
 > storage, analytics, and import behavior every client matches.
 

@@ -64,6 +64,9 @@ android {
             isMinifyEnabled = false
             applicationIdSuffix = ".debug"
             versionNameSuffix = "-debug"
+            // A side-by-side development install may stream live values, but it must never consume
+            // the strap's finite historical queue. Production remains the sole trim authority.
+            buildConfigField("boolean", "WHOOP_HISTORY_AUTHORITY", "false")
         }
         release {
             // R8 full-mode was stripping classes the app needs at runtime (Compose/Room/Tink
@@ -82,6 +85,7 @@ android {
                 signingConfigs.getByName("release")
             else
                 signingConfigs.getByName("debug")
+            buildConfigField("boolean", "WHOOP_HISTORY_AUTHORITY", "true")
         }
     }
 

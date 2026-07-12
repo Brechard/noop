@@ -23,6 +23,7 @@ import android.os.Handler
 import android.os.Looper
 import android.os.ParcelUuid
 import android.util.Log
+import com.noop.BuildPolicy
 import com.noop.data.HrRow
 import com.noop.data.RrRow
 import com.noop.data.StreamBatch
@@ -681,8 +682,23 @@ class WhoopBleClient(
          * and the manual "Sync now" button (#93) can't drift apart, and so the no-op behaviour is
          * unit-testable without a live GATT stack. Mirrors the `requestSync` guard in BLEManager.swift.
          */
-        fun canRequestSync(connected: Boolean, bonded: Boolean, backfilling: Boolean): Boolean =
-            connected && bonded && !backfilling
+        fun canRequestSync(
+            connected: Boolean,
+            bonded: Boolean,
+            backfilling: Boolean,
+            historyAuthority: Boolean = true,
+        ): Boolean = historyAuthority && connected && bonded && !backfilling
+
+        /**
+         * Defense-in-depth command gate for side-by-side development installs. Blocking the high-level
+         * sync scheduler is the normal path; this lower-level predicate ensures a future call site still
+         * cannot request history or tell the strap to trim it from a non-authoritative build.
+         */
+        fun shouldBlockHistoryCommand(historyAuthority: Boolean, cmd: CommandNumber): Boolean =
+            !historyAuthority && (
+                cmd == CommandNumber.SEND_HISTORICAL_DATA ||
+                    cmd == CommandNumber.HISTORICAL_DATA_RESULT
+                )
 
         /**
          * #314: should a Throwable that escaped a raw GATT call trigger a full link teardown?
@@ -1975,6 +1991,13 @@ class WhoopBleClient(
      * acked command use WITH response.
      */
     fun send(cmd: CommandNumber, payload: ByteArray = byteArrayOf(0), withResponse: Boolean = false) {
+        if (shouldBlockHistoryCommand(BuildPolicy.canConsumeWhoopHistory, cmd)) {
+            log(
+                "send(${cmd.name}) blocked — this build is read-only for WHOOP history; " +
+                    "the production app remains the sole history/trim authority",
+            )
+            return
+        }
         val ch = cmdCharacteristic
         if (gatt == null || ch == null) {
             log("send(${cmd.name}) ignored — not connected")
@@ -4358,6 +4381,10 @@ class WhoopBleClient(
      * HISTORY_START -> type-47 records -> HISTORY_END (acked) ... -> HISTORY_COMPLETE.
      */
     private fun beginBackfill() {
+        if (!BuildPolicy.canConsumeWhoopHistory) {
+            log("Backfill: blocked — this build preserves stored history for the production app")
+            return
+        }
         if (!connectHandshakeDone) {
             log("Backfill: deferred — connect handshake not done yet")
             return
@@ -4399,6 +4426,7 @@ class WhoopBleClient(
 
     /** Fire SEND_HISTORICAL_DATA exactly once per backfill session (gate + fallback can both call). */
     private fun sendHistoricalKick() {
+        if (!BuildPolicy.canConsumeWhoopHistory) return
         if (historicalKickSent) return
         historicalKickSent = true
         send(CommandNumber.SEND_HISTORICAL_DATA, byteArrayOf(0), withResponse = true)
@@ -4412,7 +4440,13 @@ class WhoopBleClient(
      */
     private fun requestSync() {
         val s = _state.value
-        if (!canRequestSync(s.connected, s.bonded, backfilling)) return
+        if (!canRequestSync(
+                connected = s.connected,
+                bonded = s.bonded,
+                backfilling = backfilling,
+                historyAuthority = BuildPolicy.canConsumeWhoopHistory,
+            )
+        ) return
         beginBackfill()
     }
 
@@ -4438,6 +4472,7 @@ class WhoopBleClient(
 
     private fun startBackfillTimer() {
         handler.removeCallbacks(periodicBackfillRunnable)
+        if (!BuildPolicy.canConsumeWhoopHistory) return
         handler.postDelayed(periodicBackfillRunnable, BACKFILL_INTERVAL_MS)
     }
 
@@ -4763,6 +4798,13 @@ class WhoopBleClient(
      * metadata.data[10:18]. Port of `BLEManager.ackHistoricalChunk`.
      */
     private fun ackHistoricalChunk(trim: Long, endData: ByteArray) {
+        if (!BuildPolicy.canConsumeWhoopHistory) {
+            log(
+                "Backfill: trim=$trim NOT acknowledged — this build is read-only; " +
+                    "stored history remains available to production",
+            )
+            return
+        }
         val payload = ByteArray(1 + endData.size)
         payload[0] = 0x01
         System.arraycopy(endData, 0, payload, 1, endData.size)
