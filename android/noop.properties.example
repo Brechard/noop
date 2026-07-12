@@ -1,0 +1,5 @@
+# Copy to `android/noop.properties` for local builds. The real file is git-ignored.
+#
+# This is a feature switch, not an OAuth secret. Google authorizes the app by its Android
+# application ID and signing-certificate SHA-1 configured in Google Cloud Console.
+googleDriveEnabled=false

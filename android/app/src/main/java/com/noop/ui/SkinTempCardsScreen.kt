@@ -72,7 +72,7 @@ import kotlin.math.roundToInt
 
 /** The standing privacy promise repeated on every sensitive skin-temp surface. */
 private const val SKIN_TEMP_PRIVACY_LINE =
-    "This stays on your device. It is never uploaded, never synced, never shared."
+    "Processed on your device. It is included in cloud storage only if you enable whole-app backup."
 
 @Composable
 private fun PrivacyNote(text: String = SKIN_TEMP_PRIVACY_LINE) {

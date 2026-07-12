@@ -2110,7 +2110,8 @@ fun SettingsScreen(vm: AppViewModel, onOpenTestCentre: () -> Unit = {}) {
                 }
 
                 Text(
-                    "A standalone companion for your WHOOP. Everything stays on this phone: your history, your live stream, your numbers. Nothing is uploaded.",
+                    "A local-first companion for your WHOOP. Collection and analysis stay on this phone. " +
+                        "Nothing is uploaded unless you explicitly enable Google Drive backup or use the AI Coach.",
                     style = NoopType.subhead,
                     color = Palette.textSecondary,
                 )

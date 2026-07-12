@@ -14,7 +14,8 @@ be checked.
 > are approximations and are not clinically validated. Self-tracking features such
 > as the Mind / mood check-in and nutrition import are **informational only** and are
 > **not** a diagnosis, treatment, or dietary/medical advice. Use at your own risk;
-> your data stays on your device. See `DISCLAIMER.md`, `TERMS.md`, and
+> your data stays on your device unless you explicitly enable a backup/export or network feature.
+> See `DISCLAIMER.md`, `TERMS.md`, and
 > `ATTRIBUTION.md` at the repo root.
 
 ---
@@ -22,27 +23,28 @@ be checked.
 ## 1. Design principle: offline by default
 
 NOOP is **offline by default**. The biometric pipeline — strap → on-device decode →
-local SQLite — has no network layer at all: no phone-home, no analytics, no accounts,
-no login, no cloud sync, and no telemetry. Everything NOOP computes about you lives in a
-single SQLite file on your own device.
+local SQLite — has no network dependency: no phone-home, analytics, NOOP account, or telemetry.
+Everything NOOP computes about you lives in a single SQLite file on your own device.
 
-There is exactly **one** opt-in exception: the **AI Coach** (§1.1a). It is off until you
-turn it on with your own API key; when you ask it a question it sends a short text
-summary of your recent metrics to the provider you choose. Nothing else in the app ever
-touches the network, and your raw data never does.
+There are two Android opt-in network paths:
 
-Data enters NOOP two ways, and leaves it (other than the optional AI Coach) only when **you**
-deliberately export it to another store on the **same device**:
+1. **AI Coach** (§1.1a), enabled with your own API key, sends a short text summary to the
+   provider you choose when you ask a question.
+2. **Google Drive Backup**, off by default, uploads the complete `.noopbak` database snapshot to
+   Drive's hidden per-app `appDataFolder` after you authorize the `drive.appdata` scope. NOOP keeps no
+   refresh token or server-side copy. These backups are not end-to-end encrypted by NOOP.
+
+Data leaves NOOP only after an explicit user action or opt-in schedule:
 
 | Path | Transport | Direction |
 |------|-----------|-----------|
 | Live collection | Bluetooth LE, strap → device | Read-only from the strap |
 | File import (Apple Health, WHOOP CSV, nutrition CSV) | User-selected files on disk | Read-only from disk |
 | Apple Health export, incl. iOS "Export for Shortcuts" | On-device, user-initiated | NOOP → your Apple Health, on your device only (§1.3) |
+| Google Drive backup | HTTPS + OAuth `drive.appdata` | Complete backup → private appDataFolder |
 
-The only **network** path is the opt-in AI Coach; the biometric pipeline produces no network
-traffic of any kind. The Apple Health export above is an **on-device** hand-off, not a network
-upload — see §1.3.
+The biometric collection and scoring pipeline produces no network traffic. Apple Health export is
+an on-device hand-off, not a network upload — see §1.3.
 
 ### 1.1 Network code: only the optional AI Coach
 
@@ -439,11 +441,11 @@ dedicated source id `nutrition-csv`, alongside your other metrics and entirely o
 
 ## 4. What NOOP does *not* collect or transmit
 
-- **No accounts, no login.** Nothing to sign into; no credentials
-  stored.
+- **No NOOP account or server login.** Google Drive backup uses Google authorization directly on
+  the device; NOOP does not receive or store your Google password.
 - **No telemetry / analytics / crash reporting.** No third-party SDKs of that kind.
-- **No cloud, no sync, no remote backup.** Your data never leaves the machine via
-  NOOP.
+- **No automatic cloud by default.** Drive backup is optional, off by default, and limited to the
+  app's hidden Drive folder.
 - **No advertising identifiers, no tracking.**
 - **No WHOOP account or API credentials.** NOOP talks only to the strap over local
   BLE; it does not authenticate against, or pull from, any WHOOP server.
@@ -454,7 +456,7 @@ dedicated source id `nutrition-csv`, alongside your other metrics and entirely o
 
 | Surface | Risk | Mitigation | Where |
 |---------|------|------------|-------|
-| Process | Data exfiltration / network egress | Only the opt-in AI Coach networks (your key, to your chosen provider, a text summary — §1.1a) — nothing else makes a network call, and nothing is sent until you ask. The Coach's call works on Android (and on iOS if that build's entitlements allow it), but is **blocked by the macOS App Sandbox as shipped** (no `network.client` entitlement — §1.2), so macOS stays fully offline | `Strand/AI/AICoach.swift`, `android/.../ai/AiCoach.kt` |
+| Process | Data exfiltration / network egress | Network paths are explicit opt-ins: AI Coach sends a text summary to the chosen provider; Android Drive backup uploads the complete validated `.noopbak` to `appDataFolder`. No telemetry or NOOP server exists | `Strand/AI/AICoach.swift`, `android/.../ai/AiCoach.kt`, `android/.../ui/GoogleDriveBackup.kt` |
 | Filesystem | Broad disk access | Only `files.user-selected.read-write`; data stays in the sandbox container | `Strand.entitlements`, `Strand/Collect/StorePaths.swift` |
 | BLE frames | Malformed / adversarial packets | CRC8 + CRC32 (+ CRC16 for v5) gating; reject on failure | `WhoopProtocol/Framing.swift`, `Strand/BLE/FrameRouter.swift` |
 | BLE frames | Out-of-bounds reads from short/lying length | `nil`-returning bounds-checked readers; slice clamping; min-length guards | `WhoopProtocol/Interpreter.swift` |

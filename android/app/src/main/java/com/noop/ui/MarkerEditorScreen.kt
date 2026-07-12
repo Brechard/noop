@@ -147,7 +147,7 @@ fun MarkerEditorScreen(
         Column(verticalArrangement = Arrangement.spacedBy(Metrics.sectionGap)) {
             Text("Add a reading", style = NoopType.title2, color = Palette.textPrimary)
             Text(
-                "Type in a number from your own report. It stays on this phone.",
+                "Type in a number from your own report. It is stored on this phone.",
                 style = NoopType.subhead,
                 color = Palette.textSecondary,
             )
@@ -257,7 +257,7 @@ fun MarkerEditorScreen(
 
             Text(
                 "Lab Book keeps your own numbers - it doesn't test, read, or judge them, and it's not medical " +
-                    "advice. Everything stays on this phone.",
+                    "advice. Optional whole-app backup settings also apply to these records.",
                 style = NoopType.footnote,
                 color = Palette.textTertiary,
             )

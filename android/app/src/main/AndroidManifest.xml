@@ -3,10 +3,9 @@
     xmlns:tools="http://schemas.android.com/tools">
 
     <!--
-      NOOP is an OFFLINE WHOOP companion. It talks to the strap over BLE and stores
-      everything locally (Room). The ONLY outbound network is the opt-in AI Coach
-      (bring-your-own OpenAI/Anthropic key) — nothing is sent unless the user adds a
-      key and asks a question. Hence the single INTERNET permission below.
+      NOOP stores wearable data locally. Outbound network access is limited to explicit,
+      opt-in features: the bring-your-own-key AI Coach and Google Drive backup.
+      Hence the single INTERNET permission below.
     -->
     <uses-permission android:name="android.permission.INTERNET" />
 

@@ -103,7 +103,7 @@ fun TestCentreScreen(vm: AppViewModel) {
 
     ScreenScaffold(
         title = "Test Centre",
-        subtitle = "Turn on a test for the thing that's wrong, wear the strap, then tap Report. Everything stays on this phone.",
+        subtitle = "Turn on a test for the thing that's wrong, wear the strap, then tap Report. Captures stay local until you share them.",
     ) {
         // --- Section 1: Domain test modes ---
         SettingsSectionTC(

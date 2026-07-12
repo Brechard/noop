@@ -363,7 +363,7 @@ fun DataSourcesScreen(vm: AppViewModel) {
     // confirm dialogs below the scaffold are untouched.
     LazyScreenScaffold(
         title = "Data Sources",
-        subtitle = "Everything stays on this phone. Bring your history in once, then it's yours.",
+        subtitle = "Imports run locally. Bring your history in once, then it is yours.",
     ) {
         // --- WHOOP data (cached history) ---
         item {
@@ -657,7 +657,7 @@ fun DataSourcesScreen(vm: AppViewModel) {
             tint = Palette.metricAmber,
             subtitle = "Import a single exported workout file from any brand (Garmin, Coros, Suunto, " +
                 "Wahoo, Polar, Strava, Apple) straight off your phone. GPS route, distance, heart rate " +
-                "and calories come in where the file has them. Fully offline; nothing leaves your phone.",
+                "and calories come in where the file has them. The import itself is fully offline.",
         ) {
             val hasFiles = (activityFiles ?: 0) > 0
             StatePill(
@@ -687,7 +687,7 @@ fun DataSourcesScreen(vm: AppViewModel) {
             subtitle = "Import your own data export from Oura, Fitbit or Garmin: sleep, resting heart " +
                 "rate, HRV, steps and more, where the export has them. Download it from the brand's app " +
                 "(Oura: Account → Export Data; Fitbit: Google Takeout; Garmin: Export Your Data), then " +
-                "choose the file here. Fully offline; nothing leaves your phone. Each brand's own " +
+                "choose the file here. The import itself is fully offline. Each brand's own " +
                 "readiness or sleep score is kept for reference only. Your scores stay yours.",
         ) {
             val hasDays = (wearableDays ?: 0) > 0
@@ -718,7 +718,7 @@ fun DataSourcesScreen(vm: AppViewModel) {
             subtitle = "Re-share your live strap heart rate over Bluetooth as a standard heart-rate " +
                 "sensor, so a gym treadmill, bike, Zwift, Peloton or any fitness app nearby can read " +
                 "it. Works on any WHOOP (4.0 or 5.0/MG) because your phone does the broadcasting. " +
-                "Local Bluetooth only. Nothing leaves your phone. Off by default.",
+                "Local Bluetooth only, with no internet upload. Off by default.",
         ) {
             if (hrBroadcast) {
                 val (label, tone) =

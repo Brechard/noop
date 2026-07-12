@@ -1,9 +1,10 @@
 # NOOP — Android
 
-An **offline WHOOP companion** for Android. NOOP connects directly to a WHOOP 4.0
+An **offline-first WHOOP companion** for Android. NOOP connects directly to a WHOOP 4.0
 (and WHOOP 5.0) strap over Bluetooth Low Energy, reads heart rate, R-R intervals,
-battery, and sensor data, and stores everything **locally** on the device. There is
-no account, no server, and no `INTERNET` permission — nothing leaves the phone.
+battery, and sensor data, and stores everything **locally** on the device. There is no NOOP server
+or telemetry. Network access is limited to explicit opt-in features: Google Drive backup and the
+bring-your-own-key AI Coach.
 
 This is a Kotlin / Jetpack Compose port of the hardware-verified macOS reference app
 (`/path/to/NOOP`, Swift). The protocol, framing, and BLE handshake are
@@ -114,13 +115,14 @@ android/
             └── ui/              # NoopTheme, MainActivity, AppViewModel, screens, NavHost
 ```
 
-Root package: `com.noop` · application id: `com.noop.whoop` (debug builds append `.debug`).
+Root package: `com.noop` · application id: `com.noop.brechard` (debug builds append `.debug`).
 
 ---
 
 ## Permissions & why
 
-NOOP requests only what BLE needs, and deliberately omits `INTERNET`:
+NOOP requests BLE permissions plus `INTERNET`. Network access is used only by explicit opt-in
+features such as direct Google Drive backup and the bring-your-own-key AI coach:
 
 - **`BLUETOOTH_SCAN`** (`neverForLocation`) + **`BLUETOOTH_CONNECT`** — Android 12+ (API 31+)
   runtime permissions. `neverForLocation` lets us skip the location grant on modern Android
@@ -188,8 +190,7 @@ phone **and** a WHOOP strap.
 
 **Privacy sanity check:**
 
-- [ ] Confirm the merged manifest contains **no `INTERNET` permission**
-      (`app/build/intermediates/merged_manifests/…`) — the app must stay fully offline.
+- [ ] Confirm network calls occur only after explicit Drive or AI Coach opt-in.
 
 ---
 

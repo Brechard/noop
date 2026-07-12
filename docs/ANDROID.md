@@ -1,10 +1,10 @@
 # NOOP — Android Port Guide
 
-NOOP is a standalone, fully **offline** companion app for WHOOP straps (4.0 and 5.0). It pairs
+NOOP is a standalone, **offline-first** companion app for WHOOP straps (4.0 and 5.0). It pairs
 directly with the strap over Bluetooth Low Energy, stores everything on-device in SQLite, imports
 WHOOP CSV exports and Apple Health exports, and computes recovery / strain / HRV / sleep locally.
-There is no cloud, no account — the app talks only to **your own device** and
-works only with **your own data**.
+The biometric pipeline and scoring stay on-device. Optional Google Drive backup and the
+bring-your-own-key AI Coach are the only network features.
 
 This document covers the **Android client** under [`android/`](../android). The macOS app is the
 reference implementation; the Android app is a native re-implementation of the same wire protocol
@@ -87,7 +87,7 @@ android/
 ├── gradlew / gradlew.bat        # committed wrapper scripts
 ├── gradle/wrapper/              # gradle-wrapper.{jar,properties} (committed)
 └── app/
-    ├── build.gradle.kts         # namespace com.noop, applicationId com.noop.whoop, Compose + Room
+    ├── build.gradle.kts         # namespace com.noop, applicationId com.noop.brechard, Compose + Room
     ├── proguard-rules.pro       # R8 release rules
     └── src/
         ├── main/
@@ -120,7 +120,7 @@ bump forces matching KSP and Compose-compiler bumps:
 | `compileSdk` / `targetSdk` | `34` | |
 | `minSdk` | `26` | Android 8.0 — the floor for the current BLE permission split |
 | `sourceCompatibility` / `jvmTarget` | `17` | JDK 17 |
-| `applicationId` | `com.noop.whoop` | `.debug` suffix on debug builds |
+| `applicationId` | `com.noop.brechard` | `.debug` suffix on debug builds |
 
 The app declares **no `INTERNET` permission** by design (see
 [Permissions](#permissions-and-the-no-internet-posture)) and sets `android:allowBackup="false"`.
@@ -203,11 +203,11 @@ cd android
 
 # Assemble a debug APK.
 ./gradlew assembleDebug
-# → app/build/outputs/apk/debug/app-debug.apk  (applicationId com.noop.whoop.debug)
+# → app/build/outputs/apk/full/debug/app-full-debug.apk  (applicationId com.noop.brechard.debug)
 
 # Install onto a connected device and launch.
 ./gradlew installDebug
-adb shell am start -n com.noop.whoop.debug/com.noop.ui.MainActivity
+adb shell am start -n com.noop.brechard.debug/com.noop.ui.MainActivity
 
 # Release builds — the two shipped flavours (R8 full mode + resource shrink are enabled).
 ./gradlew assembleFullRelease    # → NOOP-full.apk
@@ -234,9 +234,8 @@ Nothing is wrong with the file; it's just missing a Play signature. To get it on
 3. **If Play Protect still refuses**, it's your call for an unsigned app you trust: **Play Store →
    profile icon → Play Protect → ⚙ Settings → "Scan apps with Play Protect" off**, install NOOP,
    then switch it **back on**.
-4. **Reinstalling is safe.** The app sets `android:allowBackup="false"` and keeps everything in
-   private on-device storage, so uninstalling and reinstalling simply starts fresh — there's no cloud
-   copy to lose, and nothing leaves the device either way.
+4. **Back up before reinstalling.** The app sets `android:allowBackup="false"`, so uninstalling clears
+   local storage. Use Backup & Sync first if you want a folder or Google Drive restore point.
 
 A sample-data **demo** flavour still exists for exploring every screen with no strap, but it's
 **build-from-source only** (`./gradlew assembleDemoDebug`) and is no longer published as a release
@@ -601,13 +600,14 @@ UI, keep that parity.
 
 ---
 
-## Permissions and the no-internet posture
+## Permissions and the network posture
 
-The manifest is deliberately minimal and **declares no `INTERNET` permission** — nothing leaves the
-device. Permissions, straight from `android/app/src/main/AndroidManifest.xml`:
+The manifest is deliberately minimal. `INTERNET` is used only by explicit opt-in Google Drive backup
+and AI Coach requests. Permissions, straight from `android/app/src/main/AndroidManifest.xml`:
 
 | Permission | API range | Why |
 | --- | --- | --- |
+| `INTERNET` | all | optional Google Drive backup and AI Coach |
 | `BLUETOOTH_SCAN` (`neverForLocation`) | 31+ | scan for the strap; opt out of location coupling |
 | `BLUETOOTH_CONNECT` | 31+ | connect / bond / GATT I/O |
 | `BLUETOOTH`, `BLUETOOTH_ADMIN` | ≤30 | legacy install-time BLE perms |

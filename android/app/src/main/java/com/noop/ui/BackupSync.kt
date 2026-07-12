@@ -8,6 +8,7 @@ import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
+import com.noop.BuildConfig
 import com.noop.data.DataBackup
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -16,11 +17,8 @@ import java.util.TimeZone
 import java.util.concurrent.TimeUnit
 
 /**
- * Backup & Sync (Phase 1 - folder destination). Writes the full `.noopbak` snapshot (the existing
- * [DataBackup] whole-DB format) into a user-chosen folder (a SAF tree), on demand and on an opt-in
- * daily schedule. Point that folder at a desktop Google Drive / Dropbox sync client (or a phone sync
- * app) and you get off-device backup with NO in-app cloud account, no OAuth, no secrets - NOOP only
- * ever writes a local file; the user's own sync client does any upload.
+ * Backup & Sync writes the full `.noopbak` snapshot (the existing [DataBackup] whole-DB format) to
+ * either a user-chosen SAF folder or Drive's private appDataFolder, on demand and on opt-in schedules.
  *
  * DESIGN
  * - Snapshots are timestamped and immutable. "Restore" REPLACES the live DB (whole-DB snapshot,
@@ -34,8 +32,7 @@ import java.util.concurrent.TimeUnit
  */
 object BackupSync {
 
-    /** The two backup destinations Phase 1 is built to support (Drive lands in a later phase). */
-    enum class Destination { FOLDER /* , GOOGLE_DRIVE */ }
+    enum class Destination { FOLDER, GOOGLE_DRIVE }
 
     private const val PREFIX = "noop-backup-"
     private const val SUFFIX = ".noopbak"
@@ -242,7 +239,11 @@ object BackupSync {
      */
     fun reschedule(context: Context) {
         val wm = WorkManager.getInstance(context.applicationContext)
-        if (!BackupSyncPrefs.autoEnabled(context) || BackupSyncPrefs.treeUri(context) == null) {
+        val folderReady =
+            BackupSyncPrefs.autoEnabled(context) && BackupSyncPrefs.treeUri(context) != null
+        val driveReady =
+            BuildConfig.ENABLE_GOOGLE_DRIVE && BackupSyncPrefs.driveAutoEnabled(context)
+        if (!folderReady && !driveReady) {
             wm.cancelUniqueWork(WORK)
             return
         }
@@ -257,11 +258,23 @@ object BackupSync {
      * the last backup. Cheap to call when off (two SharedPreferences reads, no I/O). Returns true if it
      * actually wrote a backup.
      */
-    fun catchUpIfDue(context: Context, nowMs: Long = System.currentTimeMillis()): Boolean {
-        if (!BackupSyncPrefs.autoEnabled(context)) return false
-        if (BackupSyncPrefs.treeUri(context) == null) return false
-        if (!isCatchUpDue(BackupSyncPrefs.lastBackupMs(context), nowMs)) return false
-        return backupNow(context)
+    suspend fun catchUpIfDue(context: Context, nowMs: Long = System.currentTimeMillis()): Boolean {
+        var wrote = false
+        if (
+            BackupSyncPrefs.autoEnabled(context) &&
+            BackupSyncPrefs.treeUri(context) != null &&
+            isCatchUpDue(BackupSyncPrefs.lastBackupMs(context), nowMs)
+        ) {
+            wrote = backupNow(context) || wrote
+        }
+        if (
+            BuildConfig.ENABLE_GOOGLE_DRIVE &&
+            BackupSyncPrefs.driveAutoEnabled(context) &&
+            isCatchUpDue(BackupSyncPrefs.driveLastBackupMs(context), nowMs)
+        ) {
+            wrote = GoogleDriveBackup.backupNow(context) == GoogleDriveBackup.BackupOutcome.SUCCESS || wrote
+        }
+        return wrote
     }
 }
 
@@ -273,8 +286,23 @@ object BackupSync {
 class BackupSyncWorker(appContext: Context, params: WorkerParameters) :
     CoroutineWorker(appContext, params) {
     override suspend fun doWork(): Result {
-        if (!BackupSyncPrefs.autoEnabled(applicationContext)) return Result.success()
-        return if (BackupSync.backupNow(applicationContext)) Result.success() else Result.retry()
+        var transientFailure = false
+        if (
+            BackupSyncPrefs.autoEnabled(applicationContext) &&
+            BackupSyncPrefs.treeUri(applicationContext) != null
+        ) {
+            transientFailure = !BackupSync.backupNow(applicationContext)
+        }
+        if (BuildConfig.ENABLE_GOOGLE_DRIVE && BackupSyncPrefs.driveAutoEnabled(applicationContext)) {
+            when (GoogleDriveBackup.backupNow(applicationContext)) {
+                GoogleDriveBackup.BackupOutcome.SUCCESS -> Unit
+                // Consent/account selection requires the foreground UI; repeatedly retrying a
+                // background job cannot resolve it.
+                GoogleDriveBackup.BackupOutcome.NEEDS_AUTHORIZATION -> Unit
+                GoogleDriveBackup.BackupOutcome.FAILED -> transientFailure = true
+            }
+        }
+        return if (transientFailure) Result.retry() else Result.success()
     }
 }
 
@@ -301,4 +329,16 @@ object BackupSyncPrefs {
 
     fun keepCount(c: Context): Int = p(c).getInt("keep", BackupSync.DEFAULT_KEEP)
     fun setKeepCount(c: Context, n: Int) = p(c).edit().putInt("keep", n.coerceIn(1, 100)).apply()
+
+    fun driveConnected(c: Context): Boolean = p(c).getBoolean("drive_connected", false)
+    fun setDriveConnected(c: Context, connected: Boolean) =
+        p(c).edit().putBoolean("drive_connected", connected).apply()
+
+    fun driveAutoEnabled(c: Context): Boolean = p(c).getBoolean("drive_auto", false)
+    fun setDriveAutoEnabled(c: Context, on: Boolean) =
+        p(c).edit().putBoolean("drive_auto", on).apply()
+
+    fun driveLastBackupMs(c: Context): Long = p(c).getLong("drive_last_ms", 0L)
+    fun setDriveLastBackupMs(c: Context, ms: Long) =
+        p(c).edit().putLong("drive_last_ms", ms).apply()
 }

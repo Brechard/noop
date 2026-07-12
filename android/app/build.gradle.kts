@@ -13,13 +13,24 @@ val keystorePropsFile = rootProject.file("keystore.properties")
 val keystoreProps = Properties().apply {
     if (keystorePropsFile.exists()) keystorePropsFile.inputStream().use { load(it) }
 }
+val localConfigFile = rootProject.file("noop.properties")
+val localConfig = Properties().apply {
+    if (localConfigFile.exists()) localConfigFile.inputStream().use { load(it) }
+}
+val googleDriveEnabled = (
+    System.getenv("NOOP_GOOGLE_DRIVE_ENABLED")
+        ?: localConfig.getProperty("googleDriveEnabled")
+        ?: "false"
+    ).toBoolean()
+val envKeystorePath = System.getenv("ANDROID_KEYSTORE_PATH")
+val hasReleaseSigning = keystorePropsFile.exists() || !envKeystorePath.isNullOrBlank()
 
 android {
     namespace = "com.noop"
     compileSdk = 34
 
     defaultConfig {
-        applicationId = "com.noop.whoop"
+        applicationId = "com.noop.brechard"
         minSdk = 26
         targetSdk = 34
         versionCode = 259
@@ -29,15 +40,21 @@ android {
         vectorDrawables {
             useSupportLibrary = true
         }
+        buildConfigField("boolean", "ENABLE_GOOGLE_DRIVE", googleDriveEnabled.toString())
     }
 
     signingConfigs {
         create("release") {
-            if (keystorePropsFile.exists()) {
-                storeFile = rootProject.file(keystoreProps.getProperty("storeFile"))
-                storePassword = keystoreProps.getProperty("storePassword")
-                keyAlias = keystoreProps.getProperty("keyAlias")
-                keyPassword = keystoreProps.getProperty("keyPassword")
+            if (hasReleaseSigning) {
+                storeFile = rootProject.file(
+                    envKeystorePath ?: keystoreProps.getProperty("storeFile"),
+                )
+                storePassword = System.getenv("ANDROID_KEYSTORE_PASSWORD")
+                    ?: keystoreProps.getProperty("storePassword")
+                keyAlias = System.getenv("ANDROID_KEY_ALIAS")
+                    ?: keystoreProps.getProperty("keyAlias")
+                keyPassword = System.getenv("ANDROID_KEY_PASSWORD")
+                    ?: keystoreProps.getProperty("keyPassword")
             }
         }
     }
@@ -61,7 +78,7 @@ android {
             )
             // Real release key when keystore.properties is present; otherwise the debug key,
             // so a fresh clone can still build an installable release APK.
-            signingConfig = if (keystorePropsFile.exists())
+            signingConfig = if (hasReleaseSigning)
                 signingConfigs.getByName("release")
             else
                 signingConfigs.getByName("debug")
@@ -69,8 +86,8 @@ android {
     }
 
     // Two clearly-distinct apps that install side-by-side:
-    //   • full → "NOOP"      (com.noop.whoop)     — the real app, starts empty, pair a strap / import.
-    //   • demo → "NOOP Demo"  (com.noop.whoop.demo) — preloaded with 120 days of synthetic data and
+    //   • full → "NOOP"      (com.noop.brechard)     — the real app, starts empty, pair a strap / import.
+    //   • demo → "NOOP Demo"  (com.noop.brechard.demo) — preloaded with 120 days of synthetic data and
     //                          a visible DEMO badge, so anyone can explore every screen with no strap.
     // Build e.g. ./gradlew assembleFullRelease assembleDemoRelease.
     flavorDimensions += "tier"
@@ -156,6 +173,9 @@ dependencies {
     // --- AI Coach (opt-in, bring-your-own-key). HTTP client + Keystore-backed key storage. ---
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     implementation("androidx.security:security-crypto:1.1.0-alpha06")
+
+    // --- Optional Google Drive appDataFolder backup (enabled by local/CI build flag) ---
+    implementation("com.google.android.gms:play-services-auth:21.6.0")
 
     // --- Health Connect (optional native Android import of steps/HR/HRV/sleep/etc.) ---
     // Pinned to alpha07: alpha11+ require compileSdk 35; this module is compileSdk 34.

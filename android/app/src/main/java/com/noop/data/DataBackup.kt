@@ -10,6 +10,7 @@ import androidx.sqlite.db.framework.FrameworkSQLiteOpenHelperFactory
 import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
+import java.io.OutputStream
 import java.util.zip.ZipEntry
 import java.util.zip.ZipInputStream
 import java.util.zip.ZipOutputStream
@@ -18,9 +19,8 @@ import java.util.zip.ZipOutputStream
  * Whole-store EXPORT / IMPORT for device migration.
  *
  * NOOP keeps everything on-device in a single Room/SQLite file ([WhoopDatabase.DB_NAME]).
- * Moving to a new phone therefore means moving exactly that one file. There is no cloud,
- * no account, nothing leaves the device except through these two explicit, user-driven
- * file operations (a SAF document the user picks).
+ * Moving to a new phone therefore means moving exactly that one file. It leaves app-private
+ * storage only through an explicit user action: a SAF export or an authorized Drive backup.
  *
  * Export: checkpoint the WAL into the main db file, then write a ZIP (the `.noopbak`
  * format) containing the SQLite file plus a small `settings.json` entry (#1000) with the
@@ -77,6 +77,23 @@ object DataBackup {
     @Throws(IOException::class)
     fun exportTo(context: Context, uri: Uri) {
         val appContext = context.applicationContext
+        val output = appContext.contentResolver.openOutputStream(uri)
+            ?: throw IOException("Could not open the chosen file for writing.")
+        output.use { exportToStream(appContext, it) }
+    }
+
+    /**
+     * Export to an app-private file. Cloud destinations use this to stage the exact same validated
+     * `.noopbak` bytes before uploading them; the file never leaves app-private cache except through
+     * the explicitly-authorized cloud request.
+     */
+    @Throws(IOException::class)
+    fun exportToFile(context: Context, file: File) {
+        file.parentFile?.mkdirs()
+        FileOutputStream(file).use { exportToStream(context.applicationContext, it) }
+    }
+
+    private fun exportToStream(appContext: Context, output: OutputStream) {
 
         // Fold the WAL back into the main file so the snapshot is complete.
         val db = WhoopDatabase.get(appContext)
@@ -108,27 +125,22 @@ object DataBackup {
         // `.sqlite` entry, so entry order is part of the cross-platform container contract.
         val settingsJson = BackupSettingsBridge.snapshotJson(appContext)
 
-        val resolver = appContext.contentResolver
-        val output = resolver.openOutputStream(uri)
-            ?: throw IOException("Could not open the chosen file for writing.")
-        output.use { out ->
-            // #1014: copy the file while HOLDING Room's write transaction. In WAL mode the main
-            // file is only rewritten by a checkpoint, and a checkpoint only runs on a commit — so
-            // with the (single) write connection parked in an empty transaction for the duration
-            // of the copy, no commit can land and the bytes we stream can't be torn mid-page by a
-            // concurrent auto-checkpoint. Writers queue behind us and proceed after; readers are
-            // unaffected. Anything committed after the checkpoint above lives in the new WAL and
-            // is simply (consistently) absent from this snapshot, same as before.
-            db.runInTransaction {
-                ZipOutputStream(out).use { zip ->
-                    zip.putNextEntry(ZipEntry(ZIP_ENTRY_NAME))
-                    dbFile.inputStream().use { input -> input.copyTo(zip) }
+        // #1014: copy the file while HOLDING Room's write transaction. In WAL mode the main
+        // file is only rewritten by a checkpoint, and a checkpoint only runs on a commit — so
+        // with the (single) write connection parked in an empty transaction for the duration
+        // of the copy, no commit can land and the bytes we stream can't be torn mid-page by a
+        // concurrent auto-checkpoint. Writers queue behind us and proceed after; readers are
+        // unaffected. Anything committed after the checkpoint above lives in the new WAL and
+        // is simply (consistently) absent from this snapshot, same as before.
+        db.runInTransaction {
+            ZipOutputStream(output).use { zip ->
+                zip.putNextEntry(ZipEntry(ZIP_ENTRY_NAME))
+                dbFile.inputStream().use { input -> input.copyTo(zip) }
+                zip.closeEntry()
+                if (settingsJson != null) {
+                    zip.putNextEntry(ZipEntry(SETTINGS_ENTRY_NAME))
+                    zip.write(settingsJson.toByteArray(Charsets.UTF_8))
                     zip.closeEntry()
-                    if (settingsJson != null) {
-                        zip.putNextEntry(ZipEntry(SETTINGS_ENTRY_NAME))
-                        zip.write(settingsJson.toByteArray(Charsets.UTF_8))
-                        zip.closeEntry()
-                    }
                 }
             }
         }

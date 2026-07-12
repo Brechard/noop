@@ -410,8 +410,8 @@ private fun WhatItDoesStep() {
             FeatureRow(
                 icon = Icons.Filled.Lock,
                 tint = Palette.statusPositive,
-                title = "Own your data, offline",
-                body = "Everything lives on this phone. No account, no sync, no cloud.",
+                title = "Own your data, locally",
+                body = "Everything starts and computes on this phone. Cloud backup is optional, private, and off by default.",
             )
         }
     }
@@ -446,8 +446,8 @@ private fun BluetoothStep() {
             InfoCard(
                 icon = Icons.Filled.Lock,
                 tint = Palette.statusPositive,
-                title = "Nothing leaves your phone",
-                message = "NOOP talks to your strap directly over Bluetooth Low Energy. There's no server in the middle. The connection is local, and so is every reading it pulls in.",
+                title = "Collection stays local",
+                message = "NOOP talks to your strap directly over Bluetooth Low Energy, with no server in the middle. Readings are stored on your phone; optional backup and AI features are always your choice.",
             )
             Checkline("When Android asks, allow Bluetooth so NOOP can scan and connect.")
             Checkline("WHOOP 5.0/MG may need pairing mode the first time, with the official WHOOP app closed.")

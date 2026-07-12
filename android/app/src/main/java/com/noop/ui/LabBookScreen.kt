@@ -161,7 +161,7 @@ fun LabBookScreen(vm: AppViewModel) {
     // byte-identical; the sheets below the scaffold are untouched.
     LazyScreenScaffold(
         title = "Lab Book",
-        subtitle = "Your bloods, BP and body numbers. Kept private, on this phone.",
+        subtitle = "Your bloods, BP and body numbers. Stored privately on this phone.",
     ) {
         // Header card: count + scope + add action.
         item {
@@ -180,7 +180,7 @@ fun LabBookScreen(vm: AppViewModel) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(countLine(markers), style = NoopType.headline, color = Palette.textPrimary)
                         Text(
-                            "All stays on this phone. Nothing is sent anywhere.",
+                            "Stored locally. Included in a backup only if you enable one.",
                             style = NoopType.footnote,
                             color = Palette.textTertiary,
                         )
@@ -226,10 +226,10 @@ fun LabBookScreen(vm: AppViewModel) {
                     Text("Import readings", style = NoopType.headline, color = Palette.textPrimary, modifier = Modifier.weight(1f))
                 }
                 Text(
-                    "Bring in a markers CSV (date, marker, value, unit). Names that match the catalog " +
-                        "fold onto your existing markers; anything else comes in as a custom marker. " +
-                        "Rows that can't be read are skipped and counted, never guessed. Everything " +
-                        "you import stays on this phone.",
+                        "Bring in a markers CSV (date, marker, value, unit). Names that match the catalog " +
+                            "fold onto your existing markers; anything else comes in as a custom marker. " +
+                            "Rows that can't be read are skipped and counted, never guessed. Importing is " +
+                            "offline; afterward, your optional whole-app backup setting applies.",
                     style = NoopType.subhead,
                     color = Palette.textSecondary,
                 )
@@ -260,7 +260,7 @@ fun LabBookScreen(vm: AppViewModel) {
                         Text("Keep your own numbers here", style = NoopType.headline, color = Palette.textPrimary)
                         Text(
                             "Type in a blood-pressure reading or a cholesterol value from your last appointment. " +
-                                "It stays on this phone, and over time you'll see how it lines up with your sleep, " +
+                                "It is stored on this phone, and over time you'll see how it lines up with your sleep, " +
                                 "heart rate and recovery.",
                             style = NoopType.subhead,
                             color = Palette.textSecondary,
@@ -288,9 +288,9 @@ fun LabBookScreen(vm: AppViewModel) {
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(
                 "Lab Book is a private notebook, not a medical service. NOOP stores and lines up the numbers " +
-                    "you enter. It doesn't test, read, diagnose, or advise. Your records never leave this phone; " +
-                    "there's no account or cloud, so it isn't \"HIPAA-covered.\" Always rely on your doctor or " +
-                    "pharmacist to interpret results.",
+                    "you enter. It doesn't test, read, diagnose, or advise. Records stay local unless you enable " +
+                    "a whole-app folder or Google Drive backup. NOOP is not a healthcare provider or " +
+                    "\"HIPAA-covered.\" Always rely on your doctor or pharmacist to interpret results.",
                 style = NoopType.footnote,
                 color = Palette.textTertiary,
             )
@@ -608,7 +608,7 @@ private fun LabBookDisclaimerSheet(onDismiss: () -> Unit) {
             DisclaimerBullet("NOOP stores and lines up the numbers you enter yourself. It does not test you, read your results, give medical advice, or diagnose anything.")
             DisclaimerBullet("Anything you see here (including any side-by-side trend) is your own information shown back to you. It's an association, never a cause, and never a medical finding.")
             DisclaimerBullet("NOOP never decides whether a value is \"normal,\" \"high,\" or \"low.\" Any reference range shown is exactly what you typed from your own report.")
-            DisclaimerBullet("Your records never leave this phone. There's no account, no cloud, no NOOP server. Because NOOP is an independent app you run yourself (not a healthcare provider), it isn't \"HIPAA-covered,\" and that protection doesn't apply here; the safety comes from the data being local-only and yours.")
+            DisclaimerBullet("Your records stay on this phone unless you explicitly enable whole-app backup to a folder or Google Drive. There is no NOOP server. Because NOOP is an independent app you run yourself (not a healthcare provider), it isn't \"HIPAA-covered,\" and that protection does not apply here.")
             DisclaimerBullet("Always rely on your doctor, pharmacist, or a qualified professional to interpret results and make decisions. If a number worries you, talk to them, not to an app.")
             PrimaryActionButton("Got it", Icons.Filled.Check, onClick = onDismiss)
         }

@@ -4,6 +4,7 @@ import android.content.Intent
 import android.net.Uri
 import android.text.format.DateUtils
 import android.widget.Toast
+import androidx.activity.result.IntentSenderRequest
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
@@ -33,16 +34,16 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import com.google.android.gms.auth.api.identity.Identity
+import com.noop.BuildConfig
 import com.noop.data.DataBackup
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
- * Backup & Sync (Phase 1 - folder). Apple mirror of `BackupSyncView`: pick a folder, turn on the
- * opt-in daily auto-backup, back up now, or restore. Snapshots are the existing `.noopbak` whole-DB
- * format ([DataBackup]). Point the folder at a Google Drive / Dropbox sync app for off-device backup
- * with no in-app cloud account.
+ * Backup & Sync: direct Google Drive appDataFolder backup plus the original user-chosen folder.
+ * Both destinations use the same validated `.noopbak` whole-DB format ([DataBackup]).
  *
  * Must-fixes baked in here:
  *  1. Restore lists the snapshots in the CHOSEN folder (newest-first) and lets the user pick one,
@@ -60,12 +61,19 @@ fun BackupSyncScreen() {
     var treeUri by remember { mutableStateOf(BackupSyncPrefs.treeUri(context)) }
     var auto by remember { mutableStateOf(BackupSyncPrefs.autoEnabled(context)) }
     var lastMs by remember { mutableStateOf(BackupSyncPrefs.lastBackupMs(context)) }
+    var driveConnected by remember { mutableStateOf(BackupSyncPrefs.driveConnected(context)) }
+    var driveAuto by remember { mutableStateOf(BackupSyncPrefs.driveAutoEnabled(context)) }
+    var driveLastMs by remember { mutableStateOf(BackupSyncPrefs.driveLastBackupMs(context)) }
     var busy by remember { mutableStateOf(false) }
 
     // Restore-from-folder sheet state: the listed snapshots, and the one pending confirmation.
     var snapshots by remember { mutableStateOf<List<BackupSync.SnapshotDoc>>(emptyList()) }
     var showSnapshotPicker by remember { mutableStateOf(false) }
     var pendingRestore by remember { mutableStateOf<Pair<String, Uri>?>(null) }
+    var driveFiles by remember { mutableStateOf<List<GoogleDriveBackup.DriveFile>>(emptyList()) }
+    var showDrivePicker by remember { mutableStateOf(false) }
+    var pendingDriveRestore by remember { mutableStateOf<GoogleDriveBackup.DriveFile?>(null) }
+    var pendingDriveAction by remember { mutableStateOf<DriveAction?>(null) }
 
     // Runs the actual destructive restore for a chosen backup Uri, off the main thread.
     fun runRestore(uri: Uri) {
@@ -80,6 +88,168 @@ fun BackupSyncScreen() {
             }
             Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
         }
+    }
+
+    fun performDriveAction(action: DriveAction, accessToken: String) {
+        pendingDriveAction = null
+        when (action) {
+            DriveAction.Connect -> {
+                driveConnected = true
+                BackupSyncPrefs.setDriveConnected(context, true)
+                Toast.makeText(context, "Google Drive connected.", Toast.LENGTH_LONG).show()
+            }
+            DriveAction.Backup -> {
+                busy = true
+                scope.launch {
+                    val result = runCatching {
+                        withContext(Dispatchers.IO) {
+                            GoogleDriveBackup.uploadSnapshot(context, accessToken)
+                        }
+                    }
+                    busy = false
+                    if (result.isSuccess) {
+                        driveConnected = true
+                        BackupSyncPrefs.setDriveConnected(context, true)
+                        BackupSyncPrefs.setDriveLastBackupMs(context, System.currentTimeMillis())
+                        driveLastMs = BackupSyncPrefs.driveLastBackupMs(context)
+                    }
+                    Toast.makeText(
+                        context,
+                        result.fold(
+                            onSuccess = { "Backed up privately to Google Drive." },
+                            onFailure = { it.message ?: "Google Drive backup failed." },
+                        ),
+                        Toast.LENGTH_LONG,
+                    ).show()
+                }
+            }
+            DriveAction.ListBackups -> {
+                busy = true
+                scope.launch {
+                    val result = runCatching {
+                        withContext(Dispatchers.IO) {
+                            GoogleDriveBackup.listBackups(accessToken)
+                        }
+                    }
+                    busy = false
+                    result.onSuccess {
+                        driveConnected = true
+                        BackupSyncPrefs.setDriveConnected(context, true)
+                        driveFiles = it
+                        if (it.isEmpty()) {
+                            Toast.makeText(
+                                context,
+                                "No Google Drive backups yet.",
+                                Toast.LENGTH_LONG,
+                            ).show()
+                        } else {
+                            showDrivePicker = true
+                        }
+                    }.onFailure {
+                        Toast.makeText(
+                            context,
+                            it.message ?: "Could not list Google Drive backups.",
+                            Toast.LENGTH_LONG,
+                        ).show()
+                    }
+                }
+            }
+            is DriveAction.Restore -> {
+                busy = true
+                scope.launch {
+                    val result = runCatching {
+                        withContext(Dispatchers.IO) {
+                            try {
+                                val uri = GoogleDriveBackup.downloadForRestore(
+                                    context,
+                                    accessToken,
+                                    action.file,
+                                )
+                                DataBackup.importFrom(context, uri)
+                            } finally {
+                                GoogleDriveBackup.clearRestoreCache(context)
+                            }
+                        }
+                    }
+                    busy = false
+                    val msg = result.fold(
+                        onSuccess = {
+                            when (it) {
+                                DataBackup.ImportResult.NeedsRestart ->
+                                    "Restored. Fully close and reopen NOOP to load it."
+                                is DataBackup.ImportResult.Failed -> it.message
+                            }
+                        },
+                        onFailure = { it.message ?: "Google Drive restore failed." },
+                    )
+                    Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
+                }
+            }
+        }
+    }
+
+    val driveAuthorizationLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartIntentSenderForResult(),
+    ) { activityResult ->
+        val action = pendingDriveAction ?: return@rememberLauncherForActivityResult
+        runCatching {
+            Identity.getAuthorizationClient(context)
+                .getAuthorizationResultFromIntent(activityResult.data)
+                .accessToken
+                ?: error("Google Drive did not return an access token.")
+        }.onSuccess { authorization ->
+            performDriveAction(action, authorization)
+        }.onFailure {
+            pendingDriveAction = null
+            Toast.makeText(
+                context,
+                it.message ?: "Google Drive authorization was cancelled.",
+                Toast.LENGTH_LONG,
+            ).show()
+        }
+    }
+
+    fun requestDrive(action: DriveAction) {
+        pendingDriveAction = action
+        Identity.getAuthorizationClient(context)
+            .authorize(GoogleDriveBackup.authorizationRequest())
+            .addOnSuccessListener { authorization ->
+                if (authorization.hasResolution()) {
+                    val pendingIntent = authorization.pendingIntent
+                    if (pendingIntent == null) {
+                        pendingDriveAction = null
+                        Toast.makeText(
+                            context,
+                            "Google Drive authorization could not be opened.",
+                            Toast.LENGTH_LONG,
+                        ).show()
+                    } else {
+                        driveAuthorizationLauncher.launch(
+                            IntentSenderRequest.Builder(pendingIntent.intentSender).build(),
+                        )
+                    }
+                } else {
+                    val token = authorization.accessToken
+                    if (token == null) {
+                        pendingDriveAction = null
+                        Toast.makeText(
+                            context,
+                            "Google Drive did not return an access token.",
+                            Toast.LENGTH_LONG,
+                        ).show()
+                    } else {
+                        performDriveAction(action, token)
+                    }
+                }
+            }
+            .addOnFailureListener {
+                pendingDriveAction = null
+                Toast.makeText(
+                    context,
+                    it.message ?: "Google Drive authorization failed.",
+                    Toast.LENGTH_LONG,
+                ).show()
+            }
     }
 
     val pickFolder = rememberLauncherForActivityResult(
@@ -110,9 +280,98 @@ fun BackupSyncScreen() {
 
     LazyScreenScaffold(
         title = "Backup & Sync",
-        subtitle = "Save a full backup to a folder you choose - point it at Google Drive / Dropbox for off-device sync.",
+        subtitle = "Keep encrypted-in-transit copies in Google Drive, or save the same full backup to a folder.",
     ) {
-        // 1 · Destination folder
+        // 1 · Direct Drive destination
+        if (BuildConfig.ENABLE_GOOGLE_DRIVE) {
+            item {
+                NoopCard(padding = 20.dp, tint = if (driveConnected) Palette.accent else null) {
+                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Text("Google Drive", style = NoopType.headline, color = Palette.textPrimary)
+                        Text(
+                            if (driveConnected) {
+                                "Connected. Backups are stored in NOOP's private app folder in Drive."
+                            } else {
+                                "Connect a Google account to store backups in a private app folder that " +
+                                    "other apps and normal Drive browsing cannot open."
+                            },
+                            style = NoopType.footnote,
+                            color = Palette.textTertiary,
+                        )
+                        if (!driveConnected) {
+                            NoopButton(
+                                text = "Connect Google Drive",
+                                leadingIcon = Icons.Filled.CloudUpload,
+                                fullWidth = true,
+                                enabled = !busy,
+                                onClick = { requestDrive(DriveAction.Connect) },
+                            )
+                        } else {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                                ) {
+                                    Text(
+                                        "Daily Drive backup",
+                                        style = NoopType.body,
+                                        color = Palette.textPrimary,
+                                    )
+                                    Text(
+                                        "Keeps the latest ${BackupSyncPrefs.keepCount(context)} backups.",
+                                        style = NoopType.footnote,
+                                        color = Palette.textTertiary,
+                                    )
+                                }
+                                Spacer(Modifier.width(16.dp))
+                                Switch(
+                                    checked = driveAuto,
+                                    enabled = !busy,
+                                    onCheckedChange = {
+                                        driveAuto = it
+                                        BackupSyncPrefs.setDriveAutoEnabled(context, it)
+                                        runCatching { BackupSync.reschedule(context) }
+                                    },
+                                    colors = SwitchDefaults.colors(
+                                        checkedThumbColor = Palette.surfaceBase,
+                                        checkedTrackColor = Palette.accent,
+                                        uncheckedThumbColor = Palette.textSecondary,
+                                        uncheckedTrackColor = Palette.surfaceInset,
+                                        uncheckedBorderColor = Palette.hairline,
+                                    ),
+                                )
+                            }
+                            Text(
+                                if (driveLastMs > 0L) {
+                                    "Last Drive backup: ${DateUtils.getRelativeTimeSpanString(driveLastMs)}"
+                                } else {
+                                    "No Drive backup yet."
+                                },
+                                style = NoopType.caption,
+                                color = Palette.textTertiary,
+                            )
+                            NoopButton(
+                                text = if (busy) "Working…" else "Back up to Drive now",
+                                leadingIcon = Icons.Filled.CloudUpload,
+                                fullWidth = true,
+                                enabled = !busy,
+                                onClick = { requestDrive(DriveAction.Backup) },
+                            )
+                            NoopButton(
+                                text = "Restore from Drive…",
+                                leadingIcon = Icons.Filled.Restore,
+                                kind = NoopButtonKind.Secondary,
+                                fullWidth = true,
+                                enabled = !busy,
+                                onClick = { requestDrive(DriveAction.ListBackups) },
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // 2 · Destination folder
         item {
             NoopCard(padding = 20.dp) {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -138,7 +397,7 @@ fun BackupSyncScreen() {
             }
         }
 
-        // 2 · Auto-backup + back up now
+        // 3 · Folder auto-backup + back up now
         item {
             NoopCard(padding = 20.dp, tint = if (auto && treeUri != null) Palette.accent else null) {
                 Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -207,7 +466,7 @@ fun BackupSyncScreen() {
             }
         }
 
-        // 3 · Restore (must-fix #1: from the chosen folder, newest-first)
+        // 4 · Folder restore (must-fix #1: from the chosen folder, newest-first)
         item {
             NoopCard(padding = 20.dp) {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -247,6 +506,81 @@ fun BackupSyncScreen() {
                 }
             }
         }
+    }
+
+    if (showDrivePicker) {
+        AlertDialog(
+            onDismissRequest = { showDrivePicker = false },
+            containerColor = Palette.surfaceOverlay,
+            title = {
+                Text("Choose a Drive backup", style = NoopType.title2, color = Palette.textPrimary)
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(
+                        "Newest first. Restoring replaces this device's data.",
+                        style = NoopType.footnote,
+                        color = Palette.textSecondary,
+                    )
+                    driveFiles.forEach { file ->
+                        val resolvedMs = BackupSync.snapshotTimeMs(file.name) ?: file.modifiedMs
+                        val whenLabel = if (resolvedMs > 0L) {
+                            DateUtils.getRelativeTimeSpanString(resolvedMs).toString()
+                        } else {
+                            file.name
+                        }
+                        Text(
+                            text = whenLabel,
+                            style = NoopType.body,
+                            color = Palette.textPrimary,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    showDrivePicker = false
+                                    pendingDriveRestore = file
+                                }
+                                .padding(vertical = 10.dp),
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showDrivePicker = false }) {
+                    Text("Cancel", style = NoopType.body, color = Palette.textSecondary)
+                }
+            },
+        )
+    }
+
+    pendingDriveRestore?.let { file ->
+        AlertDialog(
+            onDismissRequest = { pendingDriveRestore = null },
+            containerColor = Palette.surfaceOverlay,
+            title = {
+                Text("Replace all current data?", style = NoopType.title2, color = Palette.textPrimary)
+            },
+            text = {
+                Text(
+                    "Download ${file.name} from Google Drive and replace all current data? " +
+                        "This cannot be undone.",
+                    style = NoopType.subhead,
+                    color = Palette.textSecondary,
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    pendingDriveRestore = null
+                    requestDrive(DriveAction.Restore(file))
+                }) {
+                    Text("Replace", style = NoopType.body, color = Palette.statusCritical)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingDriveRestore = null }) {
+                    Text("Cancel", style = NoopType.body, color = Palette.textSecondary)
+                }
+            },
+        )
     }
 
     // Must-fix #1: the snapshot picker - the folder's backups, newest-first.
@@ -342,6 +676,13 @@ private val RESTORE_MIME_TYPES = arrayOf(
     "application/zip",
     "application/x-sqlite3",
 )
+
+private sealed interface DriveAction {
+    data object Connect : DriveAction
+    data object Backup : DriveAction
+    data object ListBackups : DriveAction
+    data class Restore(val file: GoogleDriveBackup.DriveFile) : DriveAction
+}
 
 /** A short, human label for a SAF tree Uri (the part after the volume colon). */
 private fun folderLabel(treeUri: Uri): String {

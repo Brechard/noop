@@ -450,7 +450,7 @@ private fun SkinTempSuiteSection(
         Text(
             "Cycle phase, body-clock and illness heads-up are approximations computed on your device from " +
                 "your own nightly temperature, heart rate and HRV: observations about your own numbers, " +
-                "never a diagnosis. They never leave this phone.",
+                "never a diagnosis. They are not sent for analysis; an optional whole-app backup can include them.",
             style = NoopType.footnote,
             color = Palette.textTertiary,
         )

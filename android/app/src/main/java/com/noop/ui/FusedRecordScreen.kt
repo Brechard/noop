@@ -192,7 +192,7 @@ private fun PrivacyNote(deviceNoun: String) {
             modifier = Modifier.size(13.dp),
         )
         Text(
-            "Fused on $deviceNoun. Nothing leaves it: no account, no cloud.",
+            "Fused on $deviceNoun. Network backup is optional and off by default.",
             style = NoopType.footnote,
             color = Palette.textTertiary,
         )

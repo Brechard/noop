@@ -113,8 +113,8 @@ object RhythmConsent {
             "Beat-to-beat timing varies for many ordinary reasons: breathing, movement, an imperfect optical reading, or the occasional extra or skipped beat that most healthy people have.",
         "It is not a substitute for a professional" to
             "If you feel unwell or are worried about your heart, contact a qualified professional; in an emergency, your local emergency service. Do not rely on NOOP.",
-        "Everything stays on your device" to
-            "All of this is computed on your own device from data you already have. No heartbeat data leaves it.",
+        "Computed on your device" to
+            "All of this is computed locally from data you already have. It is not sent for analysis; an optional whole-app backup can include the stored data.",
     )
 }
 
