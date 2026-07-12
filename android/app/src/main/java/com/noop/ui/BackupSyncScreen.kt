@@ -74,6 +74,7 @@ fun BackupSyncScreen() {
     var showDrivePicker by remember { mutableStateOf(false) }
     var pendingDriveRestore by remember { mutableStateOf<GoogleDriveBackup.DriveFile?>(null) }
     var pendingDriveAction by remember { mutableStateOf<DriveAction?>(null) }
+    lateinit var requestDrive: (DriveAction) -> Unit
 
     // Runs the actual destructive restore for a chosen backup Uri, off the main thread.
     fun runRestore(uri: Uri) {
@@ -107,6 +108,14 @@ fun BackupSyncScreen() {
                         }
                     }
                     busy = false
+                    val failure = result.exceptionOrNull()
+                    if (failure is GoogleDriveBackup.AuthorizationExpiredException) {
+                        GoogleDriveBackup.clearAccessToken(context, accessToken)
+                        driveConnected = false
+                        BackupSyncPrefs.setDriveConnected(context, false)
+                        requestDrive(action)
+                        return@launch
+                    }
                     if (result.isSuccess) {
                         driveConnected = true
                         BackupSyncPrefs.setDriveConnected(context, true)
@@ -132,6 +141,14 @@ fun BackupSyncScreen() {
                         }
                     }
                     busy = false
+                    val failure = result.exceptionOrNull()
+                    if (failure is GoogleDriveBackup.AuthorizationExpiredException) {
+                        GoogleDriveBackup.clearAccessToken(context, accessToken)
+                        driveConnected = false
+                        BackupSyncPrefs.setDriveConnected(context, false)
+                        requestDrive(action)
+                        return@launch
+                    }
                     result.onSuccess {
                         driveConnected = true
                         BackupSyncPrefs.setDriveConnected(context, true)
@@ -172,6 +189,14 @@ fun BackupSyncScreen() {
                         }
                     }
                     busy = false
+                    val failure = result.exceptionOrNull()
+                    if (failure is GoogleDriveBackup.AuthorizationExpiredException) {
+                        GoogleDriveBackup.clearAccessToken(context, accessToken)
+                        driveConnected = false
+                        BackupSyncPrefs.setDriveConnected(context, false)
+                        requestDrive(action)
+                        return@launch
+                    }
                     val msg = result.fold(
                         onSuccess = {
                             when (it) {
@@ -209,7 +234,7 @@ fun BackupSyncScreen() {
         }
     }
 
-    fun requestDrive(action: DriveAction) {
+    requestDrive = { action ->
         pendingDriveAction = action
         Identity.getAuthorizationClient(context)
             .authorize(GoogleDriveBackup.authorizationRequest())

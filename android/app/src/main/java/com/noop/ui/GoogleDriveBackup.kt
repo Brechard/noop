@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.Uri
 import androidx.core.content.FileProvider
 import com.google.android.gms.auth.api.identity.AuthorizationRequest
+import com.google.android.gms.auth.api.identity.ClearTokenRequest
 import com.google.android.gms.auth.api.identity.Identity
 import com.google.android.gms.common.api.Scope
 import com.noop.BuildConfig
@@ -48,6 +49,8 @@ object GoogleDriveBackup {
 
     enum class BackupOutcome { SUCCESS, NEEDS_AUTHORIZATION, FAILED }
 
+    class AuthorizationExpiredException(message: String) : IOException(message)
+
     fun authorizationRequest(): AuthorizationRequest =
         AuthorizationRequest.builder()
             .setRequestedScopes(listOf(Scope(SCOPE)))
@@ -70,12 +73,30 @@ object GoogleDriveBackup {
 
     suspend fun backupNow(context: Context): BackupOutcome {
         val token = silentAccessToken(context) ?: return BackupOutcome.NEEDS_AUTHORIZATION
-        return runCatching {
+        return try {
             uploadSnapshot(context, token)
             BackupSyncPrefs.setDriveConnected(context, true)
             BackupSyncPrefs.setDriveLastBackupMs(context, System.currentTimeMillis())
             BackupOutcome.SUCCESS
-        }.getOrElse { BackupOutcome.FAILED }
+        } catch (_: AuthorizationExpiredException) {
+            clearAccessToken(context, token)
+            BackupSyncPrefs.setDriveConnected(context, false)
+            BackupOutcome.NEEDS_AUTHORIZATION
+        } catch (_: Exception) {
+            BackupOutcome.FAILED
+        }
+    }
+
+    suspend fun clearAccessToken(context: Context, accessToken: String) {
+        runCatching {
+            Identity.getAuthorizationClient(context)
+                .clearToken(
+                    ClearTokenRequest.builder()
+                        .setToken(accessToken)
+                        .build(),
+                )
+                .await()
+        }
     }
 
     suspend fun uploadSnapshot(
@@ -207,9 +228,9 @@ object GoogleDriveBackup {
         val googleMessage = runCatching {
             JSONObject(body.orEmpty()).optJSONObject("error")?.optString("message")
         }.getOrNull().orEmpty()
-        return IOException(
+        val message =
             "Google Drive $action failed ($code)" +
-                if (googleMessage.isBlank()) "." else ": $googleMessage",
-        )
+                if (googleMessage.isBlank()) "." else ": $googleMessage"
+        return if (code == 401) AuthorizationExpiredException(message) else IOException(message)
     }
 }
