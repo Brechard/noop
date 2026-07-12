@@ -133,6 +133,76 @@ private fun pointsFor(
     }
 }
 
+private data class IndexedLineValue(
+    val originalIndex: Int,
+    val value: Double,
+    val timestamp: Long?,
+)
+
+/**
+ * Map real timestamps onto a chart width. Unlike index spacing, this preserves the visual width of
+ * missing intervals. A flat/invalid time domain falls back to even spacing so the chart stays usable.
+ */
+internal fun lineChartTimeXPositions(timestamps: List<Long>, width: Float): List<Float> {
+    if (timestamps.isEmpty() || width <= 0f) return emptyList()
+    if (timestamps.size == 1) return listOf(width / 2f)
+    val first = timestamps.first()
+    val last = timestamps.last()
+    val span = last - first
+    if (span <= 0L) {
+        val step = width / (timestamps.size - 1)
+        return timestamps.indices.map { it * step }
+    }
+    return timestamps.map { ts ->
+        (width * (ts - first).toDouble() / span.toDouble()).toFloat().coerceIn(0f, width)
+    }
+}
+
+/**
+ * Contiguous timestamp ranges for drawing. Any interval larger than [maxGapSeconds] starts a new
+ * segment, so the renderer never invents a line through a period where no samples were stored.
+ */
+internal fun lineChartTimestampSegments(
+    timestamps: List<Long>,
+    maxGapSeconds: Long,
+): List<IntRange> {
+    if (timestamps.isEmpty()) return emptyList()
+    if (maxGapSeconds <= 0L) return listOf(0..timestamps.lastIndex)
+    val out = ArrayList<IntRange>()
+    var start = 0
+    for (i in 1 until timestamps.size) {
+        if (timestamps[i] - timestamps[i - 1] > maxGapSeconds) {
+            out += start..(i - 1)
+            start = i
+        }
+    }
+    out += start..timestamps.lastIndex
+    return out
+}
+
+private fun lineChartPointsFor(
+    values: List<Double>,
+    timestamps: List<Long>?,
+    width: Float,
+    height: Float,
+    topPad: Float,
+    bottomPad: Float,
+): List<Offset> {
+    if (values.size < 2 || width <= 0f || height <= 0f) return emptyList()
+    if (timestamps == null || timestamps.size != values.size) {
+        return pointsFor(values, width, height, topPad, bottomPad)
+    }
+    val minV = values.min()
+    val maxV = values.max()
+    val span = maxV - minV
+    val usableH = (height - topPad - bottomPad).coerceAtLeast(1f)
+    val xs = lineChartTimeXPositions(timestamps, width)
+    return values.mapIndexed { i, value ->
+        val norm = if (span > 0.0) ((value - minV) / span).toFloat() else 0.5f
+        Offset(xs[i], topPad + (1f - norm) * usableH)
+    }
+}
+
 /** Draw the faint zero/empty baseline used when there is nothing to plot. */
 private fun DrawScope.drawBaseline(color: Color = Palette.hairline) {
     val y = size.height / 2f
@@ -218,43 +288,56 @@ fun LineChart(
     // example Today's HR chart shows both the selected bpm and its bucket time). It takes precedence
     // over [formatValue]; null preserves the existing value-only label for every other chart.
     formatSelectionLabel: ((index: Int, value: Double) -> String)? = null,
+    // Optional wall-clock x values. When supplied, point spacing follows elapsed time instead of list
+    // position. [gapThresholdSeconds] then breaks the stroke/fill across missing intervals.
+    timestamps: List<Long>? = null,
+    gapThresholdSeconds: Long? = null,
 ) {
-    val cleanValues = remember(values) { values.filter { it.isFinite() } }
-    var selectedIndex by remember(cleanValues) { mutableIntStateOf(-1) }
+    val cleanSamples = remember(values, timestamps) {
+        values.mapIndexedNotNull { index, value ->
+            if (!value.isFinite()) null
+            else IndexedLineValue(index, value, timestamps?.getOrNull(index))
+        }
+    }
+    val cleanValues = remember(cleanSamples) { cleanSamples.map { it.value } }
+    val cleanTimestamps = remember(cleanSamples, timestamps, values) {
+        if (timestamps != null && timestamps.size == values.size && cleanSamples.all { it.timestamp != null }) {
+            cleanSamples.map { it.timestamp!! }
+        } else {
+            null
+        }
+    }
+    var selectedIndex by remember(cleanSamples) { mutableIntStateOf(-1) }
+
+    fun selectionIndexForX(x: Float, width: Float): Int {
+        val timeValues = cleanTimestamps
+        if (timeValues == null) return nearestIndexForX(cleanValues.size, width, x)
+        val positions = lineChartTimeXPositions(timeValues, width)
+        return nearestIndexForPointX(positions, x)
+    }
+
     val interactiveModifier = if (selectionEnabled) {
         Modifier
-            .pointerInput(cleanValues) {
+            .pointerInput(cleanSamples, cleanTimestamps) {
                 detectTapGestures(
                     onTap = { offset ->
                         if (cleanValues.size >= 2 && size.width > 0) {
-                            selectedIndex = nearestIndexForX(
-                                count = cleanValues.size,
-                                width = size.width.toFloat(),
-                                x = offset.x,
-                            )
+                            selectedIndex = selectionIndexForX(offset.x, size.width.toFloat())
                         }
                     },
                 )
             }
             .then(
                 if (dragSelectionEnabled) {
-                    Modifier.pointerInput(cleanValues) {
+                    Modifier.pointerInput(cleanSamples, cleanTimestamps) {
                         detectHorizontalDragGestures(
                             onDragStart = { start ->
                                 if (cleanValues.size < 2 || size.width <= 0f) return@detectHorizontalDragGestures
-                                selectedIndex = nearestIndexForX(
-                                    count = cleanValues.size,
-                                    width = size.width.toFloat(),
-                                    x = start.x,
-                                )
+                                selectedIndex = selectionIndexForX(start.x, size.width.toFloat())
                             },
                             onHorizontalDrag = { change, _ ->
                                 if (cleanValues.size < 2 || size.width <= 0f) return@detectHorizontalDragGestures
-                                selectedIndex = nearestIndexForX(
-                                    count = cleanValues.size,
-                                    width = size.width.toFloat(),
-                                    x = change.position.x,
-                                )
+                                selectedIndex = selectionIndexForX(change.position.x, size.width.toFloat())
                                 change.consume()
                             },
                         )
@@ -307,20 +390,34 @@ fun LineChart(
                     val strokePx = 2.5f
                     val topPad = strokePx + 4f
                     val bottomPad = strokePx + 4f
-                    val pts = pointsFor(cleanValues, size.width, size.height, topPad, bottomPad)
+                    val pts = lineChartPointsFor(
+                        cleanValues, cleanTimestamps, size.width, size.height, topPad, bottomPad,
+                    )
                     if (pts.isEmpty()) {
                         onDrawBehind { drawBaseline() }
                     } else {
-                        val fillPath = if (fill) {
-                            Path().apply {
-                                moveTo(pts.first().x, size.height)
-                                lineTo(pts.first().x, pts.first().y)
-                                for (i in 1 until pts.size) lineTo(pts[i].x, pts[i].y)
-                                lineTo(pts.last().x, size.height)
-                                close()
+                        val segments = if (cleanTimestamps != null && gapThresholdSeconds != null) {
+                            lineChartTimestampSegments(cleanTimestamps, gapThresholdSeconds)
+                        } else {
+                            listOf(0..pts.lastIndex)
+                        }
+                        val fillPaths = if (fill) {
+                            segments.mapNotNull { segment ->
+                                if (segment.isEmpty() || segment.first !in pts.indices) null
+                                else Path().apply {
+                                    val first = pts[segment.first]
+                                    val last = pts[segment.last]
+                                    moveTo(first.x, size.height)
+                                    lineTo(first.x, first.y)
+                                    for (i in (segment.first + 1)..segment.last) {
+                                        lineTo(pts[i].x, pts[i].y)
+                                    }
+                                    lineTo(last.x, size.height)
+                                    close()
+                                }
                             }
                         } else {
-                            null
+                            emptyList()
                         }
                         val fillBrush = if (fill) {
                             Brush.verticalGradient(
@@ -335,18 +432,27 @@ fun LineChart(
                         } else {
                             null
                         }
-                        val linePath = Path().apply {
-                            moveTo(pts.first().x, pts.first().y)
-                            for (i in 1 until pts.size) lineTo(pts[i].x, pts[i].y)
+                        val linePaths = segments.mapNotNull { segment ->
+                            if (segment.first !in pts.indices || segment.last <= segment.first) null
+                            else Path().apply {
+                                moveTo(pts[segment.first].x, pts[segment.first].y)
+                                for (i in (segment.first + 1)..segment.last) {
+                                    lineTo(pts[i].x, pts[i].y)
+                                }
+                            }
                         }
+                        val isolatedPoints = segments
+                            .filter { it.first == it.last && it.first in pts.indices }
+                            .map { pts[it.first] }
                         val lineStroke = Stroke(width = strokePx, cap = StrokeCap.Round, join = StrokeJoin.Round)
                         onDrawBehind {
                             // Soft gradient fill under the curve.
-                            if (fillPath != null && fillBrush != null) {
-                                drawPath(path = fillPath, brush = fillBrush)
+                            if (fillBrush != null) {
+                                fillPaths.forEach { drawPath(path = it, brush = fillBrush) }
                             }
-                            // The line itself.
-                            drawPath(path = linePath, color = color, style = lineStroke)
+                            // One path per contiguous time span: missing data stays visibly missing.
+                            linePaths.forEach { drawPath(path = it, color = color, style = lineStroke) }
+                            isolatedPoints.forEach { drawCircle(color = color, radius = strokePx, center = it) }
                         }
                     }
                 }
@@ -358,7 +464,9 @@ fun LineChart(
                         val strokePx = 2.5f
                         val topPad = strokePx + 4f
                         val bottomPad = strokePx + 4f
-                        val pts = pointsFor(cleanValues, size.width, size.height, topPad, bottomPad)
+                        val pts = lineChartPointsFor(
+                            cleanValues, cleanTimestamps, size.width, size.height, topPad, bottomPad,
+                        )
                         if (selectedIndex in pts.indices) {
                             val p = pts[selectedIndex]
                             drawLine(
@@ -373,7 +481,7 @@ fun LineChart(
                             drawCircle(color = color, radius = 4.5f, center = p)
                             drawContext.canvas.nativeCanvas.apply {
                                 val label = lineChartSelectionLabel(
-                                    index = selectedIndex,
+                                    index = cleanSamples[selectedIndex].originalIndex,
                                     value = cleanValues[selectedIndex],
                                     formatValue = formatValue,
                                     formatSelectionLabel = formatSelectionLabel,
@@ -445,6 +553,20 @@ private fun nearestIndexForX(count: Int, width: Float, x: Float): Int {
     val clampedX = x.coerceIn(0f, width)
     val raw = (clampedX / step).roundToInt()
     return raw.coerceIn(0, count - 1)
+}
+
+private fun nearestIndexForPointX(positions: List<Float>, x: Float): Int {
+    if (positions.isEmpty()) return 0
+    var best = 0
+    var bestDistance = Float.POSITIVE_INFINITY
+    positions.forEachIndexed { index, pointX ->
+        val distance = abs(pointX - x)
+        if (distance < bestDistance) {
+            best = index
+            bestDistance = distance
+        }
+    }
+    return best
 }
 
 /** The tap/drag pinpoint label: the caller's display formatter when supplied (#463), else the raw

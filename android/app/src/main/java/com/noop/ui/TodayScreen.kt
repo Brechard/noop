@@ -4381,8 +4381,12 @@ private suspend fun WhoopRepository.workoutsAllSources(from: Long, to: Long): Li
 // A full-width 24h HR trend, plotted from 5-minute bucket means of the strap's hrSample history
 // (offloaded even while the app was closed, so the day reads continuously). Hidden until there are at
 // least two buckets, so a strap-only user with no wear today sees nothing rather than an empty chart.
-// Mirrors the macOS TodayView.heartRateTrendSection. LineChart spaces points by index (no time axis),
-// so the buckets, being uniform 5-min means in time order, read as an even left-to-right day curve.
+// The renderer uses each bucket's REAL timestamp and splits the path when a 5-minute bucket is missing:
+// a one-hour recording hole therefore occupies one hour of horizontal space and is never bridged by an
+// invented line. Mirrors the macOS TodayView.heartRateTrendSection.
+
+private const val HR_TREND_BUCKET_SECONDS = 300L
+private const val HR_TREND_MAX_CONTIGUOUS_GAP_SECONDS = 450L
 
 /** The Today heart-rate card's visible window (the UX from PR #985, reimplemented). [TODAY] = the full
  *  loaded day since the logical midnight — the unchanged default. The rest are rolling "last N hours"
@@ -4467,8 +4471,17 @@ private fun HeartRateTrendCard(
     // selected-day window when fresh samples land.) Mirrors the iOS Today HR lane keying off the sync state.
     val live by viewModel.live.collectAsStateWithLifecycle()
     // Re-load when the day list changes (an import updates it), when the day selector moves, and, via the
-    // sync tokens, when a strap offload banks fresh HR samples for the current window. Also on first compose.
-    LaunchedEffect(days, selectedDay, today, live.lastSyncAt, live.syncChunksThisSession) {
+    // sync tokens, when a strap offload banks fresh HR samples for the current window; hrStoreRevision
+    // covers the live standard-HR persistence path without querying Room on every 1 Hz UI tick.
+    // Also on first compose.
+    LaunchedEffect(
+        days,
+        selectedDay,
+        today,
+        live.lastSyncAt,
+        live.syncChunksThisSession,
+        live.hrStoreRevision,
+    ) {
         val zone = ZoneId.systemDefault()
         val start = selectedDay.atStartOfDay(zone).toEpochSecond()
         val nextStart = selectedDay.plusDays(1).atStartOfDay(zone).toEpochSecond()
@@ -4477,7 +4490,9 @@ private fun HeartRateTrendCard(
         // #908: the Today HR curve reads the active strap ∪ canonical "my-whoop" union, NOT a hardcoded
         // "my-whoop". A strap re-added via the device manager banks live HR under its own fresh id, so a
         // pinned read showed the "no heart rate banked yet today" empty state. Single-WHOOP ⇒ one id ⇒ same.
-        buckets = viewModel.repo.hrBucketsUnion(viewModel.activeStrapId, start, end, 300L)
+        buckets = viewModel.repo.hrBucketsUnion(
+            viewModel.activeStrapId, start, end, HR_TREND_BUCKET_SECONDS,
+        )
         // The sleep that ended within the chart window (the night before / this morning), anchors
         // the band + the Charge-at-wake marker. A wide lower bound catches an onset before midnight.
         sleepToday = runCatching {
@@ -4598,8 +4613,7 @@ private fun HeartRateTrendCard(
                 HrWindowPills(hrWindow) { hrWindowOrdinal = it.ordinal }
             }
             // Chart with a max/avg/min Y-axis label column on the left and an HH:mm X-axis row below.
-            // The line spaces points by index, but the X labels read each bucket's REAL timestamp in
-            // local time (see below) so the axis reads true wall-clock even when the day has gaps (#544).
+            // Both the line and labels use real wall-clock time, so missing buckets remain visible gaps.
             Row(
                 modifier = Modifier.height(IntrinsicSize.Min),
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -4614,7 +4628,7 @@ private fun HeartRateTrendCard(
                 }
                 // The HR line, with the Overview marker layers (sleep band · Charge · Effort · sport
                 // glyphs) overlaid on top, markers are positioned by mapping each event's wall-clock
-                // time onto the line's index spacing, so they sit on the same curve. (PR #285)
+                // time onto the same real-time domain, so they sit on the same curve. (PR #285)
                 // #829 - renders the zoom window's subset, with the pinch/pan/double-tap transform
                 // detector attached (keyed on the #985-windowed buckets so its captured bounds track
                 // both a reload and a window change — the pinch operates INSIDE the selected window).
@@ -4639,29 +4653,32 @@ private fun HeartRateTrendCard(
                         },
                 )
             }
-            // X-axis: start / midpoint / end of the loaded window. Each label is read from the
-            // ACTUAL bucket timestamp at that index, converted to the device-local wall clock,             // NOT idx*5 from midnight. hrBuckets only emits filled 5-min slots (gaps when the strap
-            // wasn't worn) and its bucket key is epoch-aligned, so idx*5 mislabelled every tick once
-            // the day had a gap and the labels drifted out of step with the time-positioned markers
-            // (an evening workout read as if it sat earlier in the day) (#544). The line/markers are
-            // already placed by real timestamp, so labelling by real timestamp makes the axis agree.
+            // X-axis: start / true wall-clock midpoint / end of the rendered domain. The final tick says
+            // "Now" only while the newest bucket is actually fresh; a stale/offline tail shows its real
+            // timestamp rather than implying the curve reaches the present.
             Row(modifier = Modifier.fillMaxWidth()) {
                 val zone = ZoneId.systemDefault()
                 val hhmm = DateTimeFormatter.ofPattern("HH:mm", Locale.US)
-                // #829 - the axis reads the RENDERED subset, so a zoomed window's ticks describe the
-                // visible curve; the "Now" end label only applies to the un-zoomed live day (a zoomed
-                // window's right edge is wherever the user panned it, so it gets its real timestamp).
-                val bucketToTime = { idx: Int ->
-                    val b = visBuckets.getOrNull(idx) ?: visBuckets.last()
-                    Instant.ofEpochSecond(b.bucket).atZone(zone).format(hhmm)
+                val epochToTime = { ts: Long ->
+                    Instant.ofEpochSecond(ts).atZone(zone).format(hhmm)
+                }
+                val firstTs = visBuckets.first().bucket
+                val lastTs = visBuckets.last().bucket
+                val midpointTs = firstTs + (lastTs - firstTs) / 2L
+                val newestIsFresh = (System.currentTimeMillis() / 1000L) - lastTs <=
+                    HR_TREND_MAX_CONTIGUOUS_GAP_SECONDS
+                val endLabel = if (selectedDay == today && hrZoom == null && newestIsFresh) {
+                    "Now"
+                } else {
+                    epochToTime(lastTs)
                 }
                 val xLabels = if (visBuckets.size >= 3) {
                     listOf(
-                        bucketToTime(0),
-                        bucketToTime(visBuckets.size / 2),
-                        if (selectedDay == today && hrZoom == null) "Now" else bucketToTime(visBuckets.size - 1),
+                        epochToTime(firstTs),
+                        epochToTime(midpointTs),
+                        endLabel,
                     )
-                } else listOf("Start", "", "Now")
+                } else listOf(epochToTime(firstTs), "", endLabel)
                 xLabels.forEach { lbl ->
                     Text(lbl, style = NoopType.footnote, color = Palette.textTertiary, modifier = Modifier.weight(1f))
                 }
@@ -4804,7 +4821,7 @@ private suspend fun PointerInputScope.hrChartTransformGestures(
 
 // MARK: - Overview HR chart (WHOOP-style day-in-review annotations)
 //
-// The 24h HR line, the shared index-spaced [LineChart], with marker layers drawn ON TOP:
+// The 24h HR line, the shared timestamp-spaced [LineChart], with marker layers drawn ON TOP:
 //   (a) a sleep band shading the night's sleep span (indigo, behind the line conceptually but
 //       drawn under the marker chrome so labels stay legible),
 //   (b) a dashed Charge rule + label at wake time (sleep end), hidden while recovery calibrates,
@@ -4812,10 +4829,10 @@ private suspend fun PointerInputScope.hrChartTransformGestures(
 //       UnitFormatter.effortDisplay the Effort tile uses so it honours the 0–100 / 0–21 toggle (#268),
 //   (d) a small sport glyph at each workout's in-window HR peak.
 //
-// LineChart plots points by LIST INDEX (evenly spaced, no time axis), so each marker's wall-clock
-// time is mapped to a fractional list index by interpolating against the buckets' own timestamps, // markers then sit exactly on the rendered curve even when the strap history has gaps. Every layer
-// self-hides when its data is absent (no sleep, calibrating Charge, no workouts). Mirrors the macOS
-// OverviewHRChart (Packages/StrandDesign) in NOOP's own colour language. (PR #285)
+// LineChart and every marker share the same wall-clock domain, so a missing hour stays a missing hour
+// and annotations remain aligned on either side of it. Every layer self-hides when its data is absent
+// (no sleep, calibrating Charge, no workouts). Mirrors the macOS OverviewHRChart
+// (Packages/StrandDesign) in NOOP's own colour language. (PR #285)
 
 @Composable
 private fun OverviewHRChart(
@@ -4843,30 +4860,21 @@ private fun OverviewHRChart(
     var plotW by remember { mutableStateOf(0f) }
     var plotH by remember { mutableStateOf(0f) }
     val density = LocalDensity.current
+    val bucketTimestamps = remember(buckets) { buckets.map { it.bucket } }
     val selectionTimeFormatter = remember {
         DateTimeFormatter.ofPattern("HH:mm", Locale.US).withZone(ZoneId.systemDefault())
     }
 
     // ── time → x helpers ──
-    // Fractional list index for a wall-clock unix-seconds time, interpolating between bucket
-    // timestamps; null when the time falls outside the loaded buckets.
-    fun fracIndexFor(ts: Long): Float? {
+    // Direct wall-clock mapping, identical to LineChart's timestamp geometry.
+    fun xFor(ts: Long): Float? {
         if (n < 2) return null
         val first = buckets.first().bucket
         val last = buckets.last().bucket
-        if (ts <= first) return 0f
-        if (ts >= last) return (n - 1).toFloat()
-        val hi = buckets.indexOfFirst { it.bucket >= ts }
-        if (hi <= 0) return 0f
-        val lo = hi - 1
-        val t0 = buckets[lo].bucket
-        val t1 = buckets[hi].bucket
-        val f = if (t1 > t0) (ts - t0).toFloat() / (t1 - t0).toFloat() else 0f
-        return lo + f
-    }
-    fun xFor(ts: Long): Float? {
-        val fi = fracIndexFor(ts) ?: return null
-        return if (n > 1) plotW * fi / (n - 1) else null
+        val spanSeconds = last - first
+        if (spanSeconds <= 0L) return null
+        val fraction = (ts - first).toDouble() / spanSeconds.toDouble()
+        return (plotW * fraction.toFloat()).coerceIn(0f, plotW)
     }
     // Strict variant for POINT markers (charge pill, peak, effort-now rule): null when the time
     // falls outside the RENDERED buckets, so a zoomed window hides out-of-window marks exactly like
@@ -4938,6 +4946,8 @@ private fun OverviewHRChart(
             color = Palette.metricRose,
             fill = true,
             selectionEnabled = true,
+            timestamps = bucketTimestamps,
+            gapThresholdSeconds = HR_TREND_MAX_CONTIGUOUS_GAP_SECONDS,
             formatSelectionLabel = { index, value ->
                 val time = buckets.getOrNull(index)?.let {
                     selectionTimeFormatter.format(Instant.ofEpochSecond(it.bucket))

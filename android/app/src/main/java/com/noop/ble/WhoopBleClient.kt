@@ -69,6 +69,9 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import java.util.UUID
 import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.atomic.AtomicInteger
@@ -155,6 +158,10 @@ data class LiveState(
      *  this process. For a cloud-free app this is the honest "is sync actually working?" answer — the
      *  UI renders it as a relative "Last synced N ago". (PR #85) */
     val lastSyncAt: Long? = null,
+    /** Monotonic in-process revision bumped after live HR rows are durably inserted. The Today chart
+     *  observes this instead of polling Room on every 1 Hz heart-rate tick, so a completed 30-second
+     *  persistence flush refreshes the curve promptly without turning the UI into a DB hot loop. */
+    val hrStoreRevision: Long = 0L,
     /** Set when an offload ended abnormally (strap went quiet mid-sync / idle-watchdog fired), so a
      *  stalled history download isn't silent. Cleared on the next successful HISTORY_COMPLETE. (PR #85) */
     val lastSyncError: String? = null,
@@ -472,6 +479,14 @@ class WhoopBleClient(
         /** Flush the live buffer after this many frames OR [FLUSH_MAX_INTERVAL_MS], whichever first. */
         private const val FLUSH_MAX_FRAMES = 64
         private const val FLUSH_MAX_INTERVAL_MS = 30_000L
+        private const val STANDARD_HR_FLUSH_MAX_ROWS = 30
+
+        /** Standard-HR batching policy: count bound for dense streams, time bound for sparse/background
+         * streams. The old count-only policy could leave fewer than 30 readings only in RAM indefinitely,
+         * so a force-stop/package replacement lost an otherwise valid stretch of heart rate. */
+        internal fun standardHrFlushDue(pendingRows: Int, elapsedMs: Long): Boolean =
+            pendingRows >= STANDARD_HR_FLUSH_MAX_ROWS ||
+                (pendingRows > 0 && elapsedMs >= FLUSH_MAX_INTERVAL_MS)
 
         // MARK: Historical-offload timers (ported from BLEManager.swift, same constants).
         /** Periodic re-offload of the type-47 store while connected+bonded. 900s = 15 min (matches WHOOP). */
@@ -1430,6 +1445,9 @@ class WhoopBleClient(
      * only the suspend DB insert hops to [ioScope]). [batchStartedAtMs] tracks the flush interval.
      */
     private val collectorLock = Any()
+    /** Serialises every collector snapshot+insert. Besides avoiding overlapping live/standard writes,
+     *  this lets backup export wait for an already-running insert before it checkpoints SQLite. */
+    private val persistenceFlushMutex = Mutex()
 
     /** Buffered complete custom-channel frames awaiting a batched decode+insert. */
     private val liveBuffer = ArrayList<ByteArray>()
@@ -1438,6 +1456,10 @@ class WhoopBleClient(
     /** Standard 0x2A37 HR/RR buffer — the reliable, always-on stream (port of Collector.stdHR/stdRR). */
     private val stdHr = ArrayList<HrRow>()
     private val stdRr = ArrayList<RrRow>()
+    private var standardBatchStartedAtMs = 0L
+    /** Hard time deadline for sparse standard-HR batches. A named runnable lets teardown/immediate flush
+     *  cancel it without leaving an orphaned callback behind. */
+    private val standardHrFlushRunnable = Runnable { ioScope.launch { flushStandardHr() } }
 
     // --- Offload frame drain (preserves START/data/END arrival order; port of routeBackfillFrame) ---
 
@@ -4201,64 +4223,125 @@ class WhoopBleClient(
      * suspend insert so concurrent ingests accumulate into the next batch (port of Collector.flush).
      */
     private suspend fun flushLive() {
-        val frames = synchronized(collectorLock) {
-            if (liveBuffer.isEmpty()) return
-            val snapshot = ArrayList(liveBuffer)
-            liveBuffer.clear()
-            batchStartedAtMs = System.currentTimeMillis()
-            snapshot
-        }
-        // REALTIME_DATA carries the strap's OWN timestamp, and we can't trust its absolute value: on a
-        // strap whose RTC is invalid (the same bad clock that blocks history banking — #126) it's a
-        // bogus uptime counter, not unix time, so an identity clock (device==wall==now) would stamp live
-        // HR thousands of days off-today, where the 24h HR trend never finds it (live HR shows fine but
-        // the trend reads empty). Live frames are arriving NOW, so anchor the batch's NEWEST realtime
-        // timestamp to wall-clock `now` and let earlier samples fall relative to it. That lands live HR
-        // on today's timeline whatever the strap's clock says, and is a no-op when the clock is already
-        // valid (newest frame ≈ now). The dense, authoritative source is still the type-47 history store.
-        val now = (System.currentTimeMillis() / 1000L).toInt()
-        val parsed = frames.map { Framing.parseFrame(it, connectedFamily) }
-        val newestRealtimeTs = parsed.asSequence()
-            .filter { it.ok && it.crcOk != false && it.typeName == "REALTIME_DATA" }
-            .mapNotNull { (it.parsed["timestamp"] as? Number)?.toInt() }
-            .maxOrNull() ?: now
-        val streams: Streams = extractStreams(parsed, deviceClockRef = newestRealtimeTs, wallClockRef = now)
-        val batch = StreamPersistence.toBatch(streams)
-        if (!batch.isEmpty) {
-            try {
-                repository.insert(batch, deviceId)
-            } catch (t: Throwable) {
-                // Re-buffer at the front so these frames retry on the next cadence (port of Collector).
-                synchronized(collectorLock) { liveBuffer.addAll(0, frames) }
+        persistenceFlushMutex.withLock {
+            val frames = synchronized(collectorLock) {
+                if (liveBuffer.isEmpty()) return@withLock
+                val snapshot = ArrayList(liveBuffer)
+                liveBuffer.clear()
+                batchStartedAtMs = System.currentTimeMillis()
+                snapshot
+            }
+            // REALTIME_DATA carries the strap's OWN timestamp, and we can't trust its absolute value: on a
+            // strap whose RTC is invalid (the same bad clock that blocks history banking — #126) it's a
+            // bogus uptime counter, not unix time, so an identity clock (device==wall==now) would stamp live
+            // HR thousands of days off-today, where the 24h HR trend never finds it (live HR shows fine but
+            // the trend reads empty). Live frames are arriving NOW, so anchor the batch's NEWEST realtime
+            // timestamp to wall-clock `now` and let earlier samples fall relative to it. That lands live HR
+            // on today's timeline whatever the strap's clock says, and is a no-op when the clock is already
+            // valid (newest frame ≈ now). The dense, authoritative source is still the type-47 history store.
+            val now = (System.currentTimeMillis() / 1000L).toInt()
+            val parsed = frames.map { Framing.parseFrame(it, connectedFamily) }
+            val newestRealtimeTs = parsed.asSequence()
+                .filter { it.ok && it.crcOk != false && it.typeName == "REALTIME_DATA" }
+                .mapNotNull { (it.parsed["timestamp"] as? Number)?.toInt() }
+                .maxOrNull() ?: now
+            val streams: Streams = extractStreams(parsed, deviceClockRef = newestRealtimeTs, wallClockRef = now)
+            val batch = StreamPersistence.toBatch(streams)
+            if (!batch.isEmpty) {
+                try {
+                    val counts = repository.insert(batch, deviceId)
+                    noteHrPersisted(counts.hr)
+                } catch (t: Throwable) {
+                    // Re-buffer at the front so these frames retry on the next cadence (port of Collector).
+                    synchronized(collectorLock) { liveBuffer.addAll(0, frames) }
+                }
             }
         }
     }
 
     /**
      * Buffer one standard 0x2A37 reading (carries a wall-clock ts directly, no clock ref needed).
-     * Auto-flushes ~every 30 readings. Port of `Collector.ingestStandardHR`.
+     * Flushes at 30 rows OR after 30 seconds, whichever comes first, so sparse background readings
+     * become durable too. Port of `Collector.ingestStandardHR`.
      */
     private fun ingestStandardHr(hr: Int, rr: List<Int>, ts: Long) {
+        val nowMs = System.currentTimeMillis()
+        var scheduleDeadline = false
         val shouldFlush = synchronized(collectorLock) {
+            val wasEmpty = stdHr.isEmpty() && stdRr.isEmpty()
             if (hr in 30..220) stdHr.add(HrRow(ts, hr))
             for (r in rr) if (r in 250..3000) stdRr.add(RrRow(ts, r))
-            stdHr.size + stdRr.size >= 30
+            val pending = stdHr.size + stdRr.size
+            if (wasEmpty && pending > 0) {
+                standardBatchStartedAtMs = nowMs
+                scheduleDeadline = true
+            }
+            standardHrFlushDue(
+                pendingRows = pending,
+                elapsedMs = if (standardBatchStartedAtMs == 0L) 0L else nowMs - standardBatchStartedAtMs,
+            )
         }
-        if (shouldFlush) ioScope.launch { flushStandardHr() }
+        if (scheduleDeadline) {
+            handler.removeCallbacks(standardHrFlushRunnable)
+            handler.postDelayed(standardHrFlushRunnable, FLUSH_MAX_INTERVAL_MS)
+        }
+        if (shouldFlush) {
+            handler.removeCallbacks(standardHrFlushRunnable)
+            ioScope.launch { flushStandardHr() }
+        }
     }
 
     /** Persist the buffered standard HR/RR. Re-buffers on failure. Port of `Collector.flushStandardHR`. */
     private suspend fun flushStandardHr() {
-        val (hr, rr) = synchronized(collectorLock) {
-            if (stdHr.isEmpty() && stdRr.isEmpty()) return
-            val h = ArrayList(stdHr); val r = ArrayList(stdRr)
-            stdHr.clear(); stdRr.clear()
-            h to r
+        persistenceFlushMutex.withLock {
+            // Cancel the deadline BEFORE snapshotting. A reading arriving after the snapshot sees an empty
+            // buffer and schedules its own fresh deadline, which this flush can no longer accidentally remove.
+            handler.removeCallbacks(standardHrFlushRunnable)
+            val (hr, rr) = synchronized(collectorLock) {
+                if (stdHr.isEmpty() && stdRr.isEmpty()) return@withLock
+                val h = ArrayList(stdHr); val r = ArrayList(stdRr)
+                stdHr.clear(); stdRr.clear()
+                standardBatchStartedAtMs = 0L
+                h to r
+            }
+            try {
+                val counts = repository.insert(StreamBatch(hr = hr, rr = rr), deviceId)
+                noteHrPersisted(counts.hr)
+            } catch (t: Throwable) {
+                var scheduleRetry = false
+                synchronized(collectorLock) {
+                    val wasEmpty = stdHr.isEmpty() && stdRr.isEmpty()
+                    stdHr.addAll(0, hr)
+                    stdRr.addAll(0, rr)
+                    if (wasEmpty) {
+                        standardBatchStartedAtMs = System.currentTimeMillis()
+                        scheduleRetry = true
+                    }
+                }
+                if (scheduleRetry) {
+                    handler.postDelayed(standardHrFlushRunnable, FLUSH_MAX_INTERVAL_MS)
+                }
+            }
         }
-        try {
-            repository.insert(StreamBatch(hr = hr, rr = rr), deviceId)
-        } catch (t: Throwable) {
-            synchronized(collectorLock) { stdHr.addAll(0, hr); stdRr.addAll(0, rr) }
+    }
+
+    /** Publish one cheap durable-write signal after actual HR rows land. */
+    private fun noteHrPersisted(insertedRows: Int) {
+        if (insertedRows <= 0) return
+        _state.update { it.copy(hrStoreRevision = it.hrStoreRevision + 1L) }
+    }
+
+    /**
+     * Backup/export barrier: synchronously drain both live collectors before SQLite checkpoints its WAL.
+     * Explicit backups are rare and already run behind a busy indicator, so blocking their worker until
+     * pending sensor rows are durable is preferable to producing a migration snapshot that omits valid
+     * readings still sitting only in RAM. Incoming readings after this point remain buffered for the next
+     * flush/backup, as expected for any point-in-time snapshot.
+     */
+    fun flushPendingSensorDataForBackup() {
+        runBlocking(Dispatchers.IO) {
+            flushLive()
+            flushStandardHr()
         }
     }
 

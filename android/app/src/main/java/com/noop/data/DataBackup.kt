@@ -7,6 +7,7 @@ import android.util.Log
 import androidx.sqlite.db.SupportSQLiteDatabase
 import androidx.sqlite.db.SupportSQLiteOpenHelper
 import androidx.sqlite.db.framework.FrameworkSQLiteOpenHelperFactory
+import com.noop.NoopApplication
 import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
@@ -94,6 +95,18 @@ object DataBackup {
     }
 
     private fun exportToStream(appContext: Context, output: OutputStream) {
+        // Drain BLE collector buffers before checkpointing. Standard HR used to flush only by row count,
+        // so a sparse background stream could still have valid readings solely in process memory when a
+        // package-migration backup was made. The BLE client now has a time deadline too; this explicit
+        // barrier closes the remaining "backup happened between deadlines" window.
+        try {
+            (appContext as? NoopApplication)?.ble?.flushPendingSensorDataForBackup()
+        } catch (t: Throwable) {
+            throw IOException(
+                "Couldn't prepare a complete backup because pending sensor data could not be saved.",
+                t,
+            )
+        }
 
         // Fold the WAL back into the main file so the snapshot is complete.
         val db = WhoopDatabase.get(appContext)

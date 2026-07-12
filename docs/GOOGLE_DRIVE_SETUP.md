@@ -12,7 +12,10 @@ user/device by Google Play services and are never written to this repository.
 
 > Package migration: `com.noop.brechard` installs as a separate app from the former
 > `com.noop.whoop`. Export a `.noopbak` from the old app and restore it into the new app before
-> removing the old package.
+> removing the old package. For a final migration snapshot, let **Sync now** finish, export the backup,
+> and then stop using the old package; otherwise readings arriving after that point-in-time snapshot
+> remain only in the old app. Current builds drain pending in-memory sensor buffers before every export,
+> but no backup can include data recorded after the snapshot was created.
 
 ## Google Cloud Console
 
