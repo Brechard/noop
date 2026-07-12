@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
@@ -94,6 +95,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.noop.BuildConfig
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
@@ -277,6 +279,7 @@ fun AppRoot(viewModel: AppViewModel = viewModel()) {
     run {
         Scaffold(
             containerColor = Palette.surfaceBase,
+            topBar = { DebugBuildBar() },
             bottomBar = {
                 // One unified "glass" bar: four evenly-spaced tabs — Today · Trends · Sleep · More
                 // (matches the iOS FloatingTabBar). The quick-action "+" lives in the Today header's
@@ -538,6 +541,31 @@ fun AppRoot(viewModel: AppViewModel = viewModel()) {
                     },
                 )
             }
+        }
+    }
+}
+
+/**
+ * Persistent build identity for debuggable APKs. Keeping this in the app shell means every route,
+ * including screens with custom headers, carries the marker. Release builds compose nothing here.
+ */
+@Composable
+private fun DebugBuildBar() {
+    if (!BuildConfig.DEBUG) return
+
+    Surface(color = Palette.surfaceBase) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .statusBarsPadding()
+                .height(32.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            StatePill(
+                title = "DEV BUILD",
+                tone = StrandTone.Warning,
+                showsDot = false,
+            )
         }
     }
 }

@@ -70,16 +70,21 @@ cd /path/to/NOOP/android
 # First time only: generate the Gradle wrapper JAR if it is missing (see note below).
 gradle wrapper --gradle-version 8.5        # or just open the project in Android Studio
 
-# Compile a debug APK:
-./gradlew assembleDebug
+# Compile the real app's debug APK:
+./gradlew assembleFullDebug
 
 # Install onto a connected, USB-debugging-enabled device:
-./gradlew installDebug
+./gradlew installFullDebug
 
 # Or simply open this folder in Android Studio and press Run.
 ```
 
-The debug APK lands at `app/build/outputs/apk/debug/app-debug.apk`.
+The debug APK lands at `app/build/outputs/apk/full/debug/app-full-debug.apk`.
+
+Debug and production install side-by-side. The debug build uses application id
+`com.noop.brechard.debug`, launcher name **NOOP Dev**, a violet icon with a **DEV** badge, and a
+persistent **DEV BUILD** pill above the app content. Production remains `com.noop.brechard` with the
+standard **NOOP** name and icon.
 
 > **About `gradle-wrapper.jar`:** the wrapper scripts (`gradlew`, `gradlew.bat`) and
 > `gradle/wrapper/gradle-wrapper.properties` are present, but the binary
