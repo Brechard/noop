@@ -507,6 +507,10 @@ class WhoopBleClient(
      *  never answered — which alone proves nothing: hardware testing showed a strap that records
      *  perfectly while staying silent on GET_CLOCK. */
     private var strapClockOffsetSecs: Long? = null
+    /** Previous (re-based) GET_DATA_RANGE newest, to catch a non-monotonic / free-running RTC: a
+     *  healthy strap's newest record only ever increases; a garbage RTC reports a different random
+     *  base each read (it jumps backward). Reset each connection. */
+    private var lastNewestRebased: Long? = null
     /** One-shot gate so the warning dialog pops at most once per connection. Reset each handshake. */
     private var clockStuckAlerted = false
     /** A "Restart strap" was attempted. PERSISTS across the reboot's reconnect (unlike the per-connect
@@ -797,9 +801,16 @@ class WhoopBleClient(
         if (connectedFamily != DeviceFamily.WHOOP4) {
             log("rebootStrap skipped — WHOOP 4.0 only"); return
         }
-        clockRebootAttempted = true   // a still-dead clock on reconnect now escalates to "force-reset"
-        send(CommandNumber.REBOOT_STRAP, byteArrayOf(0), withResponse = true)
-        log("→ REBOOT_STRAP (recovery for stuck clock)")
+        clockRebootAttempted = true   // a still-dead clock on reconnect now escalates to the official-app reset
+        send(CommandNumber.POWER_CYCLE_STRAP, byteArrayOf(0), withResponse = true)
+        log("→ POWER_CYCLE_STRAP (recovery for stuck clock)")
+        // A power-cycle can leave the bonded link up (transparent reboot) — then the connect handshake
+        // (incl. SET_CLOCK) never re-runs on the freshly-booted strap, so it stays un-clocked. Force a
+        // fresh reconnect so the strap gets re-clocked right after it boots.
+        handler.postDelayed({
+            intentionalDisconnect = false
+            gatt?.disconnect()
+        }, 2000)
     }
 
     /**
@@ -816,9 +827,15 @@ class WhoopBleClient(
         val newest = strapNewestTs ?: return false
         // Same gross-staleness gate as correctedWall: a small offset is normal drift, not re-based.
         val rebase = strapClockOffsetSecs?.takeIf { kotlin.math.abs(it) > 86_400L } ?: 0L
-        val age = System.currentTimeMillis() / 1000 - (newest + rebase)
+        val rebased = newest + rebase
+        val age = System.currentTimeMillis() / 1000 - rebased
+        // Non-monotonic: a healthy strap's newest record only ever increases; a garbage / free-running
+        // RTC reports a different random base each read, so it jumps backward. (Tolerance 300s.)
+        val wentBackward = lastNewestRebased?.let { rebased < it - 300L } ?: false
+        lastNewestRebased = rebased
         return age > CLOCK_STUCK_STALE_S   // frozen far in the past
             || age < -86_400L              // implausibly in the future → reset/garbage RTC
+            || wentBackward                // jumped backward → free-running / garbage RTC
     }
 
     /** Mark the strap clock-stuck: keep the inline banner up, raise the dialog once per connection,
@@ -1471,6 +1488,7 @@ class WhoopBleClient(
         // has answered by now): if the strap is worn but its newest stored record is stale, warn
         // right away — "just after connecting" — instead of waiting for the keep-alive backstop.
         strapClockOffsetSecs = null
+        lastNewestRebased = null
         clockStuckAlerted = false
         _state.value = _state.value.copy(strapClockStuck = false, clockStuckAlertPending = false)
         handler.postDelayed({

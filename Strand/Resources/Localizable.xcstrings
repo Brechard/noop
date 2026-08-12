@@ -7184,6 +7184,170 @@
           }
         }
       }
+    },
+    "%lld chunks pulled": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld chunks pulled"
+          }
+        }
+      }
+    },
+    "Beats per minute": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Beats per minute"
+          }
+        }
+      }
+    },
+    "Buzz Strap": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Buzz Strap"
+          }
+        }
+      }
+    },
+    "Connect your WHOOP strap in NOOP, then try again.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Connect your WHOOP strap in NOOP, then try again."
+          }
+        }
+      }
+    },
+    "Live HR works — free the strap to unlock buzz, alarms & sync": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Live HR works — free the strap to unlock buzz, alarms & sync"
+          }
+        }
+      }
+    },
+    "Live heart rate still works, but the strap can't record recovery, sleep or strain until its clock is restored — that's why today is empty. This usually happens after the battery runs flat. Try a restart; if it doesn't take, the official WHOOP app's Restart Device fixes it.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Live heart rate still works, but the strap can't record recovery, sleep or strain until its clock is restored — that's why today is empty. This usually happens after the battery runs flat. Try a restart; if it doesn't take, the official WHOOP app's Restart Device fixes it."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die Live-Herzfrequenz funktioniert weiterhin, aber der Strap kann Erholung, Schlaf oder Belastung erst aufzeichnen, wenn seine Uhr wiederhergestellt ist — deshalb ist heute leer. Das passiert meist, nachdem der Akku komplett leer war. Versuche einen Neustart; falls er nicht greift, behebt es „Gerät neu starten“ in der offiziellen WHOOP-App."
+          }
+        }
+      }
+    },
+    "Mark a Moment": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mark a Moment"
+          }
+        }
+      }
+    },
+    "Open NOOP first so it can reach your strap.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open NOOP first so it can reach your strap."
+          }
+        }
+      }
+    },
+    "Record a timestamped moment (and buzz the strap if it's connected).": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Record a timestamped moment (and buzz the strap if it's connected)."
+          }
+        }
+      }
+    },
+    "Restarting from here didn't bring the clock back. A hard-drained clock needs a deeper reset than the app can do over Bluetooth — use the official WHOOP app: connect to the strap and tap Device Settings → Restart Device. (You can remove that app again afterwards — NOOP needs no account.)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Restarting from here didn't bring the clock back. A hard-drained clock needs a deeper reset than the app can do over Bluetooth — use the official WHOOP app: connect to the strap and tap Device Settings → Restart Device. (You can remove that app again afterwards — NOOP needs no account.)"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ein Neustart von hier hat die Uhr nicht zurückgebracht. Eine vollständig entladene Uhr braucht einen tieferen Reset, als die App über Bluetooth durchführen kann — nutze die offizielle WHOOP-App: verbinde dich mit dem Strap und tippe auf Geräteeinstellungen → Gerät neu starten. (Du kannst die App danach wieder entfernen — NOOP braucht kein Konto.)"
+          }
+        }
+      }
+    },
+    "Syncing strap history…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Syncing strap history…"
+          }
+        }
+      }
+    },
+    "The in-app restart didn't bring the clock back. A hard-drained clock needs the official WHOOP app: connect to the strap there and tap Device Settings → Restart Device. (You can remove that app again afterwards.)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The in-app restart didn't bring the clock back. A hard-drained clock needs the official WHOOP app: connect to the strap there and tap Device Settings → Restart Device. (You can remove that app again afterwards.)"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Der Neustart in der App hat die Uhr nicht zurückgebracht. Eine vollständig entladene Uhr braucht die offizielle WHOOP-App: verbinde dich dort mit dem Strap und tippe auf Geräteeinstellungen → Gerät neu starten. Die vollständigen Schritte findest du im Heute-Bildschirm."
+          }
+        }
+      }
+    },
+    "To see your past data right now, import your WHOOP export in Data Sources.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "To see your past data right now, import your WHOOP export in Data Sources."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Um deine vergangenen Daten sofort zu sehen, importiere deinen WHOOP-Export unter Datenquellen."
+          }
+        }
+      }
+    },
+    "Vibrate your connected WHOOP strap.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vibrate your connected WHOOP strap."
+          }
+        }
+      }
     }
   },
   "version": "1.0"

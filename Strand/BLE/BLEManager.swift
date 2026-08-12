@@ -642,7 +642,7 @@ public final class BLEManager: NSObject, ObservableObject {
         // "Worn but not recording" watchdog: the strap's newest stored record (GET_DATA_RANGE) is
         // stale while it's on a wrist → its clock is stuck and it can't commit history (live HR still
         // works). Clears the moment a recording strap reports a fresh record. (Re-armed each connect.)
-        if clockStuckDetector.isStuck(strapNewestTs: strapNewestTs,
+        if clockStuckDetector.observe(strapNewestTs: strapNewestTs,
                                       clockOffset: clockRef.map { $0.wall - $0.device },
                                       worn: state.worn,
                                       now: Int(Date().timeIntervalSince1970)) {
@@ -687,10 +687,10 @@ public final class BLEManager: NSObject, ObservableObject {
             log("rebootStrap skipped — no WHOOP 5/MG reboot framing yet"); return
         }
         seq = seq &+ 1
-        let frame = WhoopCommand.rawFrame(cmd: 29, seq: seq, payload: [0x00])   // 29 = REBOOT_STRAP
+        let frame = WhoopCommand.rawFrame(cmd: 32, seq: seq, payload: [0x00])   // 32 = POWER_CYCLE_STRAP
         p.writeValue(Data(frame), for: ch, type: .withResponse)
-        clockRebootAttempted = true   // so a still-dead clock on reconnect escalates to "force-reset by hand"
-        log("→ REBOOT_STRAP (recovery for stuck clock)")
+        clockRebootAttempted = true   // so a still-dead clock on reconnect escalates to the official-app reset
+        log("→ POWER_CYCLE_STRAP (recovery for stuck clock)")
     }
 
     private func startBackfillTimer() {
@@ -1217,7 +1217,7 @@ extension BLEManager: CBPeripheralDelegate {
         // away — "just after connecting" — rather than waiting for the keep-alive backstop.
         DispatchQueue.main.asyncAfter(deadline: .now() + 8) { [weak self] in
             guard let self, state.connected else { return }
-            if clockStuckDetector.isStuck(strapNewestTs: strapNewestTs,
+            if clockStuckDetector.observe(strapNewestTs: strapNewestTs,
                                           clockOffset: clockRef.map { $0.wall - $0.device },
                                           worn: state.worn,
                                           now: Int(Date().timeIntervalSince1970)) {

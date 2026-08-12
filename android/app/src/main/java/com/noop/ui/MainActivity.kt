@@ -276,9 +276,9 @@ fun NoopRoot() {
             text = {
                 Text(
                     if (failed)
-                        "The restart didn't work, so your strap still can't record history. A soft " +
-                            "restart can't revive a fully-drained clock — you'll need to force-reset it " +
-                            "by hand. The steps are on the Today screen."
+                        "The in-app restart didn't bring the clock back. A hard-drained clock needs the " +
+                            "official WHOOP app: connect to the strap there and tap Device Settings → " +
+                            "Restart Device. The full steps are on the Today screen."
                     else
                         "Live heart rate still works, but your strap can't record recovery, sleep or " +
                             "strain until its clock is restored — that's why today is empty. Restart it " +

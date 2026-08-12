@@ -21,15 +21,15 @@ struct ClockStuckBanner: View {
     }
     private var detail: LocalizedStringKey {
         rebootFailed
-            ? "A restart didn't bring the clock back, so the strap still can't record recovery, sleep or strain. A soft restart can't revive a fully-drained clock — you'll need to force-reset the strap by hand."
-            : "Live heart rate still works, but the strap can't record recovery, sleep or strain until its clock is restored — that's why today is empty. This usually happens after the battery runs flat. A restart often clears it; if it doesn't, the steps below force a full reset."
+            ? "Restarting from here didn't bring the clock back. A hard-drained clock needs a deeper reset than the app can do over Bluetooth — use the official WHOOP app: connect to the strap and tap Device Settings → Restart Device. (You can remove that app again afterwards — NOOP needs no account.)"
+            : "Live heart rate still works, but the strap can't record recovery, sleep or strain until its clock is restored — that's why today is empty. This usually happens after the battery runs flat. Try a restart; if it doesn't take, the official WHOOP app's Restart Device fixes it."
     }
     private var restartLabel: LocalizedStringKey {
         if restarted { return "Restart sent — give it a minute, then reconnect" }
         return rebootFailed ? "Try restart again" : "Restart strap"
     }
     private var fallback: LocalizedStringKey {
-        "Force-reset: charge it fully, then pull off the battery pack, hold the sensor button 10–15 s, reattach the pack while still holding, then release. To see past data right now, import your WHOOP export in Data Sources."
+        "To see your past data right now, import your WHOOP export in Data Sources."
     }
 
     var body: some View {
